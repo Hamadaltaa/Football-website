@@ -21,7 +21,7 @@ const BRAND = "Pitchside";
  */
 const API_CONFIG = {
   useDemo: false,
-  baseUrl: "http://127.0.0.1:8000",
+  baseUrl: "https://football-website-production.up.railway.app",
   timeoutMs: 5000,
   fallbackToDemo: true,
   endpoints: {
