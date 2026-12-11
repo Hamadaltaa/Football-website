@@ -15,7 +15,7 @@ app.add_middleware(
 )
 
 API_KEY = "b4024afc48f247e49a641358c9fdc42c"
-BASE_URL = "FOOTBALL_API_KEY""
+BASE_URL = "https://api.football-data.org/v4"
 
 CACHE_SCORES = {"timestamp": 0, "data": []}
 CACHE_STANDINGS = {}
