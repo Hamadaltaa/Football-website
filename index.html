@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pitchside — Football</title>
+  <meta name="description" content="Maquette de page football : scores en direct, actualités et classements.">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Inter:wght@400;500;700&family=Cairo:wght@400;600;700&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="a11y.skip">Aller au contenu</a>
+
+  <header class="site-header">
+    <!-- Bandeau de marque -->
+    <div class="brand-band">
+      <div class="container brand-band__inner">
+        <a class="brand" href="./index.html" aria-label="Pitchside">
+          <svg class="brand__logo" viewBox="0 0 32 36" width="30" height="34" aria-hidden="true" focusable="false">
+            <path d="M16 1 30 7v12c0 8-6 13.6-14 16C8 32.6 2 27 2 19V7L16 1Z"
+                  fill="none" stroke="currentColor" stroke-width="2.4"/>
+            <path d="M9 23.5 16 11l7 12.5" fill="none" stroke="currentColor"
+                  stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="brand__wordmark">PITCHSIDE</span>
+          <span class="brand__tag" data-i18n="brand.tag">FOOTBALL</span>
+        </a>
+
+        <div class="brand-band__actions">
+          <div class="lang-switch">
+            <svg class="lang-switch__icon" viewBox="0 0 24 24" width="16" height="16"
+                 aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M3.5 9h17M3.5 15h17M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9Z"
+                    fill="none" stroke="currentColor" stroke-width="1.4"/>
+            </svg>
+            <label class="visually-hidden" for="lang-select" data-i18n="actions.langLabel">Langue</label>
+            <select id="lang-select" class="lang-switch__select">
+              <option value="fr" lang="fr">Français</option>
+              <option value="en" lang="en">English</option>
+              <option value="ar" lang="ar">العربية</option>
+            </select>
+          </div>
+          <a class="btn btn--ghost" href="#subscribe" data-i18n="actions.subscribe">S'abonner</a>
+          <a class="btn btn--solid" href="#login" data-i18n="actions.login">Connexion</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation principale -->
+    <nav class="main-nav" aria-label="Main" data-i18n-aria="nav.mainAria">
+      <div class="container">
+        <ul class="main-nav__list">
+          <li><a class="main-nav__link" href="#" data-i18n="nav.home">Accueil</a></li>
+          <li><a class="main-nav__link" href="#" data-i18n="nav.sports">Sports</a></li>
+          <li><a class="main-nav__link" href="#scores" data-i18n="nav.scores">Scores</a></li>
+          <li><a class="main-nav__link" href="#watch" data-i18n="nav.watch">Watch</a></li>
+          <li><a class="main-nav__link" href="#bet" data-i18n="nav.bet">Paris</a></li>
+          <li><a class="main-nav__link" href="#more" data-i18n="nav.more">Plus</a></li>
+        </ul>
+      </div>
+    </nav>
+
+    <!-- Sous-navigation football -->
+    <nav class="local-nav" aria-label="Football" data-i18n-aria="nav.footballAria">
+      <div class="container local-nav__inner">
+        <ul class="local-nav__list">
+          <li><a class="local-nav__link is-active" href="#" aria-current="page" data-i18n="subnav.home">Accueil</a></li>
+          <li><a class="local-nav__link" href="#news" data-i18n="subnav.news">Actualités</a></li>
+          <li><a class="local-nav__link" href="#watch" data-i18n="subnav.watch">Watch</a></li>
+          <li><a class="local-nav__link" href="#scores" data-i18n="subnav.scoresFixtures">Scores &amp; Matchs</a></li>
+          <li><a class="local-nav__link" href="#standings" data-i18n="subnav.tables">Classements</a></li>
+          <li><a class="local-nav__link" href="#transfers" data-i18n="subnav.transfers">Transferts</a></li>
+          <li><a class="local-nav__link" href="#teams" data-i18n="subnav.teams">Équipes</a></li>
+          <li><a class="local-nav__link" href="#competitions" data-i18n="subnav.competitions">Compétitions</a></li>
+        </ul>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Bandeau de scores en direct -->
+  <div class="scores-ribbon">
+    <div class="container scores-ribbon__inner">
+      <span class="scores-ribbon__label">
+        <span class="dot-live" aria-hidden="true"></span>
+        <span data-i18n="status.liveShort">LIVE</span>
+      </span>
+      <ul class="scores-ribbon__list" id="scores-ribbon-list" role="list"></ul>
+    </div>
+  </div>
+
+  <main id="main" class="container">
+    <!-- À la une -->
+    <section class="section" aria-labelledby="top-stories-title">
+      <h2 id="top-stories-title" class="section__title visually-hidden" data-i18n="sections.topStories">À la une</h2>
+      <div class="tiles-grid" id="news-grid"></div>
+    </section>
+
+    <!-- Scores & Matchs -->
+    <section class="section" id="scores" aria-labelledby="fixtures-title">
+      <div class="section__head">
+        <h2 id="fixtures-title" class="section__title" data-i18n="sections.fixtures">Scores &amp; Matchs</h2>
+        <a class="section__link" href="#" data-i18n="sections.allScores">Tous les scores</a>
+      </div>
+      <div class="fixtures-card" id="fixtures" aria-live="polite"></div>
+    </section>
+
+    <!-- Classements -->
+    <section class="section" id="standings" aria-labelledby="standings-title">
+      <div class="section__head">
+        <h2 id="standings-title" class="section__title" data-i18n="sections.tables">Classements</h2>
+        <a class="section__link" href="#" data-i18n="sections.fullTable">Classement complet</a>
+      </div>
+      <div class="standings-layout" id="standings-layout"></div>
+    </section>
+
+    <!-- Dernières actualités -->
+    <section class="section" id="news" aria-labelledby="latest-title">
+      <div class="section__head">
+        <h2 id="latest-title" class="section__title" data-i18n="sections.latestNews">Dernières actualités</h2>
+        <a class="section__link" href="#" data-i18n="sections.allNews">Toute l'actualité</a>
+      </div>
+      <div class="tiles-grid tiles-grid--compact" id="latest-grid"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <p class="site-footer__note" data-i18n="footer.note">
+        Maquette de démonstration — données fictives, aucun actif sous licence.
+      </p>
+      <nav aria-label="Footer" data-i18n-aria="footer.aria">
+        <ul class="site-footer__links">
+          <li><a href="#" data-i18n="footer.about">À propos</a></li>
+          <li><a href="#" data-i18n="footer.privacy">Confidentialité</a></li>
+          <li><a href="#" data-i18n="footer.cookies">Cookies</a></li>
+          <li><a href="#" data-i18n="footer.accessibility">Accessibilité</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+
+  <!-- Script classique (defer) : fonctionne en ouverture directe file:// -->
+  <script defer src="./js/app.js"></script>
+</body>
+</html>
