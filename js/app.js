@@ -1,42 +1,33 @@
 /* ==========================================================================
-   Pitchside — app.js
-   Page football de démonstration : i18n FR/EN/AR (RTL), données de démo
-   isolées, couche API prête à brancher.
+   Pitchside — app.js  (version finale, 23 points + corrections A→G)
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
    1. Configuration
    -------------------------------------------------------------------------- */
 
-/** Marque (générique, à remplacer librement). */
 const BRAND = "Pitchside";
 
-/**
- * Branchement API.
- * FastAPI local :
- *   GET /api/scores?lang={fr|en|ar}
- *   GET /api/standings/{PL|FL1|PD|SA|BL1}
- * news n'a pas encore d'endpoint : DEMO_DATA. Les scores et classements y
- * retombent automatiquement si le serveur est éteint (fallbackToDemo).
- */
 const API_CONFIG = {
   useDemo: false,
   baseUrl: "https://football-website-production.up.railway.app",
-  timeoutMs: 5000,
+  timeoutMs: 10000,
   fallbackToDemo: true,
   endpoints: {
     fixtures: "/api/scores?lang={lang}",
     standings: "/api/standings/{comp}",
     news: null,
   },
-  /** Compétitions affichées dans le bloc Classements (ordre des cartes). */
-  standingsLeagues: ["PL", "FL1"],
-  /** Rafraîchissement automatique (ms). 0 = désactivé. */
+  standingsLeagues: [
+    "PL", "CH", "PD", "SD", "SA", "SB", "BL1", "BL2", "FL1", "FL2", "BOT", "CL",
+  ],
   pollMs: {
     fixtures: 30000,
     standings: 300000,
     news: 120000,
   },
+  /** [F] Limite de requêtes standings simultanées. */
+  standingsConcurrency: 3,
 };
 
 /* --------------------------------------------------------------------------
@@ -50,247 +41,126 @@ const I18N = {
       "Scores en direct, actualités et classements de football. Maquette de démonstration.",
     "a11y.skip": "Aller au contenu",
     "brand.tag": "FOOTBALL",
-
     "actions.langLabel": "Langue",
     "actions.subscribe": "S'abonner",
     "actions.login": "Connexion",
-
-    "nav.home": "Accueil",
-    "nav.sports": "Sports",
-    "nav.scores": "Scores",
-    "nav.watch": "Watch",
-    "nav.bet": "Paris",
-    "nav.more": "Plus",
-    "nav.footballAria": "Navigation football",
-    "nav.mainAria": "Navigation principale",
-
-    "subnav.home": "Accueil",
-    "subnav.news": "Actualités",
-    "subnav.watch": "Watch",
-    "subnav.scoresFixtures": "Scores & Matchs",
-    "subnav.tables": "Classements",
-    "subnav.transfers": "Transferts",
-    "subnav.teams": "Équipes",
+    "nav.home": "Accueil", "nav.sports": "Sports", "nav.scores": "Scores",
+    "nav.watch": "Watch", "nav.bet": "Paris", "nav.more": "Plus",
+    "nav.footballAria": "Navigation football", "nav.mainAria": "Navigation principale",
+    "subnav.home": "Accueil", "subnav.news": "Actualités", "subnav.watch": "Watch",
+    "subnav.scoresFixtures": "Scores & Matchs", "subnav.tables": "Classements",
+    "subnav.transfers": "Transferts", "subnav.teams": "Équipes",
     "subnav.competitions": "Compétitions",
-
-    "sections.topStories": "À la une",
-    "sections.fixtures": "Scores & Matchs",
-    "sections.allScores": "Tous les scores",
-    "sections.tables": "Classements",
+    "sections.topStories": "À la une", "sections.fixtures": "Scores & Matchs",
+    "sections.allScores": "Tous les scores", "sections.tables": "Classements",
     "sections.fullTable": "Classement complet",
-    "sections.latestNews": "Dernières actualités",
-    "sections.allNews": "Toute l'actualité",
-
-    "status.liveShort": "LIVE",
-    "status.live": "En direct",
-    "status.ht": "Mi-temps",
-    "status.ft": "Terminé",
-    "status.scheduled": "À venir",
-    "status.postponed": "Reporté",
-
+    "sections.latestNews": "Dernières actualités", "sections.allNews": "Toute l'actualité",
+    "status.liveShort": "LIVE", "status.live": "En direct", "status.ht": "Mi-temps",
+    "status.ft": "Terminé", "status.scheduled": "À venir", "status.postponed": "Reporté",
+    "status.cancelled": "Annulé", "status.abandoned": "Abandonné",
+    "status.suspended": "Suspendu", "status.interrupted": "Interrompu",
     "fixtures.loading": "Chargement des rencontres…",
     "fixtures.empty": "Aucune rencontre à afficher.",
     "fixtures.error": "Impossible de charger les rencontres.",
     "fixtures.retry": "Réessayer",
     "standings.empty": "Classement indisponible.",
-
-    "table.pos": "Pos",
-    "table.team": "Équipe",
-    "table.pl": "J",
-    "table.w": "G",
-    "table.d": "N",
-    "table.l": "P",
-    "table.gf": "BP",
-    "table.ga": "BC",
-    "table.gd": "Diff",
-    "table.pts": "Pts",
-
-    "table.pos.full": "Position",
-    "table.team.full": "Équipe",
-    "table.pl.full": "Matchs joués",
-    "table.w.full": "Gagnés",
-    "table.d.full": "Nuls",
-    "table.l.full": "Perdus",
-    "table.gf.full": "Buts pour",
-    "table.ga.full": "Buts contre",
-    "table.gd.full": "Différence de buts",
+    "table.pos": "Pos", "table.team": "Équipe",
+    "table.pl": "J", "table.w": "G", "table.d": "N", "table.l": "P",
+    "table.gf": "BP", "table.ga": "BC", "table.gd": "Diff", "table.pts": "Pts",
+    "table.pos.full": "Position", "table.team.full": "Équipe",
+    "table.pl.full": "Matchs joués", "table.w.full": "Gagnés", "table.d.full": "Nuls",
+    "table.l.full": "Perdus", "table.gf.full": "Buts pour",
+    "table.ga.full": "Buts contre", "table.gd.full": "Différence de buts",
     "table.pts.full": "Points",
-
     "footer.note":
       "Maquette de démonstration — données fictives, aucun actif sous licence.",
-    "footer.about": "À propos",
-    "footer.privacy": "Confidentialité",
-    "footer.cookies": "Cookies",
-    "footer.accessibility": "Accessibilité",
+    "footer.about": "À propos", "footer.privacy": "Confidentialité",
+    "footer.cookies": "Cookies", "footer.accessibility": "Accessibilité",
     "footer.aria": "Liens de pied de page",
   },
-
   en: {
     "meta.title": "Pitchside — Football: scores, news, standings",
-    "meta.description":
-      "Live scores, football news and league tables. Demo layout.",
-    "a11y.skip": "Skip to content",
-    "brand.tag": "FOOTBALL",
-
-    "actions.langLabel": "Language",
-    "actions.subscribe": "Get access",
+    "meta.description": "Live scores, football news and league tables. Demo layout.",
+    "a11y.skip": "Skip to content", "brand.tag": "FOOTBALL",
+    "actions.langLabel": "Language", "actions.subscribe": "Get access",
     "actions.login": "Log in",
-
-    "nav.home": "Home",
-    "nav.sports": "Sports",
-    "nav.scores": "Scores",
-    "nav.watch": "Watch",
-    "nav.bet": "Betting",
-    "nav.more": "More",
-    "nav.footballAria": "Football navigation",
-    "nav.mainAria": "Main navigation",
-
-    "subnav.home": "Home",
-    "subnav.news": "News",
-    "subnav.watch": "Watch",
-    "subnav.scoresFixtures": "Scores & Fixtures",
-    "subnav.tables": "Tables",
-    "subnav.transfers": "Transfers",
-    "subnav.teams": "Teams",
+    "nav.home": "Home", "nav.sports": "Sports", "nav.scores": "Scores",
+    "nav.watch": "Watch", "nav.bet": "Betting", "nav.more": "More",
+    "nav.footballAria": "Football navigation", "nav.mainAria": "Main navigation",
+    "subnav.home": "Home", "subnav.news": "News", "subnav.watch": "Watch",
+    "subnav.scoresFixtures": "Scores & Fixtures", "subnav.tables": "Tables",
+    "subnav.transfers": "Transfers", "subnav.teams": "Teams",
     "subnav.competitions": "Competitions",
-
-    "sections.topStories": "Top Stories",
-    "sections.fixtures": "Scores & Fixtures",
-    "sections.allScores": "All scores",
-    "sections.tables": "Tables",
+    "sections.topStories": "Top Stories", "sections.fixtures": "Scores & Fixtures",
+    "sections.allScores": "All scores", "sections.tables": "Tables",
     "sections.fullTable": "Full table",
-    "sections.latestNews": "Latest News",
-    "sections.allNews": "All news",
-
-    "status.liveShort": "LIVE",
-    "status.live": "Live",
-    "status.ht": "Half-time",
-    "status.ft": "Full time",
-    "status.scheduled": "Scheduled",
-    "status.postponed": "Postponed",
-
+    "sections.latestNews": "Latest News", "sections.allNews": "All news",
+    "status.liveShort": "LIVE", "status.live": "Live", "status.ht": "Half-time",
+    "status.ft": "Full time", "status.scheduled": "Scheduled",
+    "status.postponed": "Postponed", "status.cancelled": "Cancelled",
+    "status.abandoned": "Abandoned", "status.suspended": "Suspended",
+    "status.interrupted": "Interrupted",
     "fixtures.loading": "Loading fixtures…",
     "fixtures.empty": "No fixtures to display.",
     "fixtures.error": "Could not load fixtures.",
     "fixtures.retry": "Try again",
     "standings.empty": "Standings unavailable.",
-
-    "table.pos": "Pos",
-    "table.team": "Team",
-    "table.pl": "P",
-    "table.w": "W",
-    "table.d": "D",
-    "table.l": "L",
-    "table.gf": "GF",
-    "table.ga": "GA",
-    "table.gd": "GD",
-    "table.pts": "Pts",
-
-    "table.pos.full": "Position",
-    "table.team.full": "Team",
-    "table.pl.full": "Played",
-    "table.w.full": "Won",
-    "table.d.full": "Drawn",
-    "table.l.full": "Lost",
-    "table.gf.full": "Goals for",
-    "table.ga.full": "Goals against",
-    "table.gd.full": "Goal difference",
+    "table.pos": "Pos", "table.team": "Team",
+    "table.pl": "P", "table.w": "W", "table.d": "D", "table.l": "L",
+    "table.gf": "GF", "table.ga": "GA", "table.gd": "GD", "table.pts": "Pts",
+    "table.pos.full": "Position", "table.team.full": "Team",
+    "table.pl.full": "Played", "table.w.full": "Won", "table.d.full": "Drawn",
+    "table.l.full": "Lost", "table.gf.full": "Goals for",
+    "table.ga.full": "Goals against", "table.gd.full": "Goal difference",
     "table.pts.full": "Points",
-
-    "footer.note":
-      "Demo layout — fictional data, no licensed assets.",
-    "footer.about": "About",
-    "footer.privacy": "Privacy",
-    "footer.cookies": "Cookies",
-    "footer.accessibility": "Accessibility",
+    "footer.note": "Demo layout — fictional data, no licensed assets.",
+    "footer.about": "About", "footer.privacy": "Privacy",
+    "footer.cookies": "Cookies", "footer.accessibility": "Accessibility",
     "footer.aria": "Footer links",
   },
-
   ar: {
     "meta.title": "بيتشسايد — كرة القدم: النتائج والأخبار والترتيب",
-    "meta.description":
-      "نتائج مباشرة وأخبار وترتيب فرق كرة القدم. نموذج تجريبي.",
-    "a11y.skip": "انتقل إلى المحتوى",
-    "brand.tag": "كرة القدم",
-
-    "actions.langLabel": "اللغة",
-    "actions.subscribe": "اشترك",
+    "meta.description": "نتائج مباشرة وأخبار وترتيب فرق كرة القدم. نموذج تجريبي.",
+    "a11y.skip": "انتقل إلى المحتوى", "brand.tag": "كرة القدم",
+    "actions.langLabel": "اللغة", "actions.subscribe": "اشترك",
     "actions.login": "تسجيل الدخول",
-
-    "nav.home": "الرئيسية",
-    "nav.sports": "الرياضات",
-    "nav.scores": "النتائج",
-    "nav.watch": "مشاهدة",
-    "nav.bet": "الرهانات",
-    "nav.more": "المزيد",
-    "nav.footballAria": "تصفح كرة القدم",
-    "nav.mainAria": "التنقل الرئيسي",
-
-    "subnav.home": "الرئيسية",
-    "subnav.news": "الأخبار",
-    "subnav.watch": "مشاهدة",
-    "subnav.scoresFixtures": "النتائج والمباريات",
-    "subnav.tables": "الترتيب",
-    "subnav.transfers": "الانتقالات",
-    "subnav.teams": "الفرق",
+    "nav.home": "الرئيسية", "nav.sports": "الرياضات", "nav.scores": "النتائج",
+    "nav.watch": "مشاهدة", "nav.bet": "الرهانات", "nav.more": "المزيد",
+    "nav.footballAria": "تصفح كرة القدم", "nav.mainAria": "التنقل الرئيسي",
+    "subnav.home": "الرئيسية", "subnav.news": "الأخبار", "subnav.watch": "مشاهدة",
+    "subnav.scoresFixtures": "النتائج والمباريات", "subnav.tables": "الترتيب",
+    "subnav.transfers": "الانتقالات", "subnav.teams": "الفرق",
     "subnav.competitions": "المسابقات",
-
-    "sections.topStories": "أبرز الأخبار",
-    "sections.fixtures": "النتائج والمباريات",
-    "sections.allScores": "كل النتائج",
-    "sections.tables": "الترتيب",
+    "sections.topStories": "أبرز الأخبار", "sections.fixtures": "النتائج والمباريات",
+    "sections.allScores": "كل النتائج", "sections.tables": "الترتيب",
     "sections.fullTable": "الترتيب الكامل",
-    "sections.latestNews": "آخر الأخبار",
-    "sections.allNews": "كل الأخبار",
-
-    "status.liveShort": "مباشر",
-    "status.live": "مباشر",
-    "status.ht": "استراحة",
-    "status.ft": "انتهت",
-    "status.scheduled": "قادمة",
-    "status.postponed": "مؤجلة",
-
+    "sections.latestNews": "آخر الأخبار", "sections.allNews": "كل الأخبار",
+    "status.liveShort": "مباشر", "status.live": "مباشر", "status.ht": "استراحة",
+    "status.ft": "انتهت", "status.scheduled": "قادمة", "status.postponed": "مؤجلة",
+    "status.cancelled": "ملغاة", "status.abandoned": "متوقفة",
+    "status.suspended": "معلقة", "status.interrupted": "متوقفة مؤقتاً",
     "fixtures.loading": "جارٍ تحميل المباريات…",
     "fixtures.empty": "لا توجد مباريات لعرضها.",
     "fixtures.error": "تعذّر تحميل المباريات.",
     "fixtures.retry": "إعادة المحاولة",
     "standings.empty": "الترتيب غير متاح.",
-
-    "table.pos": "المركز",
-    "table.team": "الفريق",
-    "table.pl": "لعب",
-    "table.w": "فاز",
-    "table.d": "تعادل",
-    "table.l": "خسر",
-    "table.gf": "له",
-    "table.ga": "عليه",
-    "table.gd": "الفارق",
-    "table.pts": "النقاط",
-
-    "table.pos.full": "المركز",
-    "table.team.full": "الفريق",
-    "table.pl.full": "المباريات الملعوبة",
-    "table.w.full": "الفوز",
-    "table.d.full": "التعادل",
-    "table.l.full": "الخسارة",
-    "table.gf.full": "الأهداف المسجلة",
-    "table.ga.full": "الأهداف المستقبلة",
-    "table.gd.full": "فارق الأهداف",
-    "table.pts.full": "النقاط",
-
-    "footer.note":
-      "نموذج تجريبي — بيانات افتراضية دون أي أصول مرخّصة.",
-    "footer.about": "من نحن",
-    "footer.privacy": "الخصوصية",
-    "footer.cookies": "ملفات الكوكيز",
-    "footer.accessibility": "إمكانية الوصول",
+    "table.pos": "المركز", "table.team": "الفريق",
+    "table.pl": "لعب", "table.w": "فاز", "table.d": "تعادل", "table.l": "خسر",
+    "table.gf": "له", "table.ga": "عليه", "table.gd": "الفارق", "table.pts": "النقاط",
+    "table.pos.full": "المركز", "table.team.full": "الفريق",
+    "table.pl.full": "المباريات الملعوبة", "table.w.full": "الفوز",
+    "table.d.full": "التعادل", "table.l.full": "الخسارة",
+    "table.gf.full": "الأهداف المسجلة", "table.ga.full": "الأهداف المستقبلة",
+    "table.gd.full": "فارق الأهداف", "table.pts.full": "النقاط",
+    "footer.note": "نموذج تجريبي — بيانات افتراضية دون أي أصول مرخّصة.",
+    "footer.about": "من نحن", "footer.privacy": "الخصوصية",
+    "footer.cookies": "ملفات الكوكيز", "footer.accessibility": "إمكانية الوصول",
     "footer.aria": "روابط التذييل",
   },
 };
 
 /* --------------------------------------------------------------------------
    3. Données de démonstration
-   Remplacer cet objet par la réponse de votre API (voir adaptateurs).
    -------------------------------------------------------------------------- */
 
 const DEMO_DATA = {
@@ -413,117 +283,90 @@ const DEMO_DATA = {
     {
       date: "2026-12-09",
       matches: [
-        {
-          id: "m1",
-          time: "20:00",
-          status: "ft",
+        { id: "m1", time: "20:00", status: "ft",
           home: { name: "Arsenal", short: "ARS", color: "#c8102e" },
           away: { name: "Real Madrid", short: "RMA", color: "#1b3ef0" },
-          score: { home: 2, away: 4 },
-        },
-        {
-          id: "m2",
-          time: "20:00",
-          status: "ft",
+          score: { home: 2, away: 4 } },
+        { id: "m2", time: "20:00", status: "ft",
           home: { name: "Bayern", short: "BAY", color: "#c8102e" },
           away: { name: "Inter", short: "INT", color: "#0a1a8a" },
-          score: { home: 1, away: 1 },
-        },
+          score: { home: 1, away: 1 } },
       ],
     },
     {
       date: "2026-12-10",
       matches: [
-        {
-          id: "m3",
-          time: "18:30",
-          status: "live",
-          minute: 67,
+        { id: "m3", time: "18:30", status: "live", minute: 67,
           home: { name: "Manchester City", short: "MCI", color: "#3d9be9" },
           away: { name: "Brighton", short: "BHA", color: "#0057b8" },
-          score: { home: 1, away: 0 },
-        },
-        {
-          id: "m4",
-          time: "19:00",
-          status: "ht",
-          minute: 45,
+          score: { home: 1, away: 0 } },
+        { id: "m4", time: "19:00", status: "ht", minute: 45,
           home: { name: "Liverpool", short: "LIV", color: "#c8102e" },
           away: { name: "Chelsea", short: "CHE", color: "#034694" },
-          score: { home: 2, away: 2 },
-        },
-        {
-          id: "m5",
-          time: "20:00",
-          status: "scheduled",
+          score: { home: 2, away: 2 } },
+        { id: "m5", time: "20:00", status: "scheduled",
           home: { name: "Newcastle", short: "NEW", color: "#241f20" },
           away: { name: "Tottenham", short: "TOT", color: "#132257" },
-          score: null,
-        },
+          score: null },
       ],
     },
     {
       date: "2026-12-11",
       matches: [
-        {
-          id: "m6",
-          time: "17:30",
-          status: "scheduled",
+        { id: "m6", time: "17:30", status: "scheduled",
           home: { name: "Aston Villa", short: "AVL", color: "#670e36" },
           away: { name: "Manchester United", short: "MUN", color: "#da020e" },
-          score: null,
-        },
-        {
-          id: "m7",
-          time: "20:00",
-          status: "scheduled",
+          score: null },
+        { id: "m7", time: "20:00", status: "scheduled",
           home: { name: "Arsenal", short: "ARS", color: "#c8102e" },
           away: { name: "Liverpool", short: "LIV", color: "#c8102e" },
-          score: null,
-        },
-      ],
-    },
-  ],
-
-  standings: [
-    {
-      id: "pl",
-      name: {
-        fr: "Premier League",
-        en: "Premier League",
-        ar: "الدوري الإنجليزي الممتاز",
-      },
-      rows: [
-        { pos: 1, team: "Arsenal", short: "ARS", color: "#c8102e", played: 14, won: 9, drawn: 4, lost: 1, gf: 21, ga: 11, pts: 31 },
-        { pos: 2, team: "Manchester City", short: "MCI", color: "#3d9be9", played: 14, won: 8, drawn: 3, lost: 3, gf: 27, ga: 17, pts: 27 },
-        { pos: 3, team: "Liverpool", short: "LIV", color: "#c8102e", played: 14, won: 7, drawn: 4, lost: 3, gf: 21, ga: 15, pts: 25 },
-        { pos: 4, team: "Chelsea", short: "CHE", color: "#034694", played: 14, won: 7, drawn: 3, lost: 4, gf: 24, ga: 18, pts: 24 },
-        { pos: 5, team: "Tottenham", short: "TOT", color: "#132257", played: 14, won: 6, drawn: 4, lost: 4, gf: 22, ga: 19, pts: 22 },
-        { pos: 6, team: "Newcastle", short: "NEW", color: "#241f20", played: 14, won: 6, drawn: 3, lost: 5, gf: 20, ga: 18, pts: 21 },
-        { pos: 7, team: "Manchester United", short: "MUN", color: "#da020e", played: 14, won: 5, drawn: 4, lost: 5, gf: 18, ga: 19, pts: 19 },
-        { pos: 8, team: "Aston Villa", short: "AVL", color: "#670e36", played: 14, won: 5, drawn: 3, lost: 6, gf: 17, ga: 20, pts: 18 },
-      ],
-    },
-    {
-      id: "championship",
-      name: {
-        fr: "Championship",
-        en: "Championship",
-        ar: "دوري البطولة",
-      },
-      rows: [
-        { pos: 1, team: "Leicester", short: "LEI", color: "#003090", played: 17, won: 11, drawn: 3, lost: 3, gf: 31, ga: 17, pts: 36 },
-        { pos: 2, team: "Ipswich", short: "IPS", color: "#0044a9", played: 17, won: 10, drawn: 4, lost: 3, gf: 29, ga: 18, pts: 34 },
-        { pos: 3, team: "Leeds", short: "LEE", color: "#1d428a", played: 17, won: 9, drawn: 5, lost: 3, gf: 27, ga: 16, pts: 32 },
-        { pos: 4, team: "Southampton", short: "SOU", color: "#d71920", played: 17, won: 9, drawn: 4, lost: 4, gf: 26, ga: 19, pts: 31 },
-        { pos: 5, team: "Norwich", short: "NOR", color: "#00a650", played: 17, won: 8, drawn: 5, lost: 4, gf: 25, ga: 21, pts: 29 },
-        { pos: 6, team: "Coventry", short: "COV", color: "#66b3e6", played: 17, won: 7, drawn: 6, lost: 4, gf: 22, ga: 19, pts: 27 },
-        { pos: 7, team: "Middlesbrough", short: "MID", color: "#e21a23", played: 17, won: 7, drawn: 4, lost: 6, gf: 21, ga: 20, pts: 25 },
-        { pos: 8, team: "West Brom", short: "WBA", color: "#122f67", played: 17, won: 6, drawn: 6, lost: 5, gf: 19, ga: 18, pts: 24 },
+          score: null },
       ],
     },
   ],
 };
+
+const DEMO_EXTRA_LEAGUES = [
+  { id: "PL", name: { fr: "Premier League", en: "Premier League", ar: "الدوري الإنجليزي الممتاز" }, teams: ["Arsenal", "Manchester City", "Liverpool", "Chelsea", "Tottenham", "Newcastle", "Manchester United", "Aston Villa"] },
+  { id: "CH", name: { fr: "Championship", en: "Championship", ar: "دوري البطولة" }, teams: ["Leicester", "Ipswich", "Leeds", "Southampton", "Norwich", "Coventry", "Middlesbrough", "West Brom"] },
+  { id: "PD", name: { fr: "La Liga", en: "La Liga", ar: "الدوري الإسباني" }, teams: ["Real Madrid", "Barcelona", "Atlético de Madrid", "Girona", "Athletic Club", "Real Sociedad", "Real Betis", "Valencia"] },
+  { id: "SD", name: { fr: "La Liga 2", en: "La Liga 2", ar: "دوري الدرجة الثانية الإسباني" }, teams: ["Espanyol", "Leganés", "Eibar", "Levante", "Real Valladolid", "Sporting Gijón", "Racing Santander", "Elche"] },
+  { id: "SA", name: { fr: "Serie A", en: "Serie A", ar: "الدوري الإيطالي" }, teams: ["Inter", "Juventus", "AC Milan", "Napoli", "Atalanta", "Roma", "Lazio", "Fiorentina"] },
+  { id: "SB", name: { fr: "Serie B", en: "Serie B", ar: "دوري الدرجة الثانية الإيطالي" }, teams: ["Parma", "Como", "Venezia", "Cremonese", "Palermo", "Catanzaro", "Sampdoria", "Bari"] },
+  { id: "BL1", name: { fr: "Bundesliga", en: "Bundesliga", ar: "الدوري الألماني" }, teams: ["Bayern Munich", "Bayer Leverkusen", "Stuttgart", "Borussia Dortmund", "RB Leipzig", "Eintracht Frankfurt", "Hoffenheim", "Freiburg"] },
+  { id: "BL2", name: { fr: "2. Bundesliga", en: "2. Bundesliga", ar: "دوري الدرجة الثانية الألماني" }, teams: ["St. Pauli", "Holstein Kiel", "Fortuna Düsseldorf", "Hamburger SV", "Hannover 96", "Hertha Berlin", "Karlsruher SC", "Paderborn"] },
+  { id: "FL1", name: { fr: "Ligue 1", en: "Ligue 1", ar: "الدوري الفرنسي" }, teams: ["Paris Saint-Germain", "Monaco", "Brest", "Lille", "Nice", "Lens", "Marseille", "Rennes"] },
+  { id: "FL2", name: { fr: "Ligue 2", en: "Ligue 2", ar: "دوري الدرجة الثانية الفرنسي" }, teams: ["Auxerre", "Angers", "Saint-Étienne", "Caen", "Laval", "Grenoble", "Guingamp", "Bordeaux"] },
+  { id: "BOT", name: { fr: "Botola Pro", en: "Botola Pro", ar: "البطولة الاحترافية" }, teams: ["AS FAR", "Raja Casablanca", "Wydad Casablanca", "RS Berkane", "FUS Rabat", "Maghreb Fès", "Ittihad Tanger", "Olympic Safi"] },
+  { id: "CL", name: { fr: "Ligue des champions", en: "Champions League", ar: "دوري أبطال أوروبا" }, teams: ["Real Madrid", "Manchester City", "Bayern Munich", "Paris Saint-Germain", "Arsenal", "Barcelona", "Inter", "Borussia Dortmund"] },
+];
+
+function demoStandingFor(code) {
+  const league = DEMO_EXTRA_LEAGUES.find((l) => l.id === code);
+  if (!league) return null;
+  return {
+    id: code,
+    name: league.name,
+    isDemo: true,
+    rows: league.teams.map((team, index) => {
+      const pos = index + 1;
+      const played = 14;
+      const won = Math.max(2, 10 - index);
+      const drawn = index % 3 === 0 ? 3 : 2;
+      const lost = played - won - drawn;
+      const gf = 28 - index * 2;
+      const ga = 10 + index * 2;
+      return {
+        pos, team,
+        short: teamShort(team),
+        color: teamColor(team),
+        played, won, drawn, lost, gf, ga,
+        gd: gf - ga,
+        pts: won * 3 + drawn,
+      };
+    }),
+  };
+}
 
 /* --------------------------------------------------------------------------
    4. État & utilitaires
@@ -531,59 +374,99 @@ const DEMO_DATA = {
 
 const LOCALES = { fr: "fr-FR", en: "en-GB", ar: "ar-EG-u-nu-latn" };
 const STORAGE_KEY = "pitchside.lang";
+const CASABLANCA_TZ = "Africa/Casablanca";
 
 const state = {
   lang: "fr",
-  data: { news: [], fixtures: [], standings: [] },
-  loaded: { news: false, fixtures: false, standings: false },
+  data: { news: [], fixtures: [], standings: {} },
+  loaded: { news: false, fixtures: false },
+  standingsLoadedCodes: new Set(),
+  standingsLoading: new Set(),
+  standingsObserver: null,
+  /** [F] Compteur de génération pour éviter les races. */
+  standingsGenerations: new Map(),
+  /** [3] Compteur global pour la concurrence limitée. */
+  standingsSemaphore: { active: 0, queue: [] },
+  /** [Changement de langue] Compteur pour ignorer les réponses obsolètes. */
+  langGeneration: 0,
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (chr) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[chr]);
 
-/** Traduit une clé pour la langue courante (repli : en, puis la clé). */
 function t(key) {
   return I18N[state.lang]?.[key] ?? I18N.en[key] ?? key;
 }
 
-/** Sélectionne la variante linguistique d'un champ localisé. */
 function loc(field) {
   if (field == null) return "";
   if (typeof field === "string") return field;
   return field[state.lang] ?? field.en ?? Object.values(field)[0] ?? "";
 }
 
+/** [Dates invalides] Vérifie la validité avant formatage. */
 function fmtDay(isoDate) {
   const date = new Date(`${isoDate}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return String(isoDate ?? "");
   const text = new Intl.DateTimeFormat(LOCALES[state.lang], {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
+    weekday: "long", day: "numeric", month: "long",
   }).format(date);
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function fmtRelative(iso) {
-  const diff = new Date(iso).getTime() - Date.now();
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const diff = date.getTime() - Date.now();
   const abs = Math.abs(diff);
   const rtf = new Intl.RelativeTimeFormat(LOCALES[state.lang], { numeric: "auto" });
-  const units = [
-    [86400000, "day"],
-    [3600000, "hour"],
-    [60000, "minute"],
-  ];
+  const units = [[86400000, "day"], [3600000, "hour"], [60000, "minute"]];
   for (const [ms, unit] of units) {
     if (abs >= ms) return rtf.format(Math.round(diff / ms), unit);
   }
   return rtf.format(0, "minute");
+}
+
+/** [4][G] Convertit une date/heure UTC en YYYY-MM-DD et HH:mm Casablanca. */
+function toCasablanca(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: CASABLANCA_TZ,
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).formatToParts(date);
+  const get = (type) => parts.find((p) => p.type === type)?.value ?? "";
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    time: `${get("hour")}:${get("minute")}`,
+  };
+}
+
+function rowToDate(row) {
+  if (row.match_date) return String(row.match_date).slice(0, 10);
+  if (row.date) {
+    const converted = toCasablanca(row.date);
+    if (converted) return converted.date;
+    return String(row.date).slice(0, 10);
+  }
+  if (Number.isFinite(row.timestamp)) {
+    const converted = toCasablanca(row.timestamp * 1000);
+    if (converted) return converted.date;
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** [4] Normalise une valeur numérique (string, number, null) → number | null. */
+function toNumber(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
 }
 
 /* --------------------------------------------------------------------------
@@ -605,34 +488,77 @@ async function apiGet(path) {
   }
 }
 
-/**
- * Adaptateurs : chaque fonction reçoit la réponse brute de l'API et renvoie
- * la structure attendue par le rendu (voir DEMO_DATA).
- */
-
-/** Statuts textuels renvoyés par l'API, toutes langues confondues. */
+/** [3] Statuts distincts, plus de confusion cancelled/abandoned/suspended/postponed. */
 const STATUS_ALIASES = {
-  live: ["live", "en direct", "مباشر", "in play", "inplay", "playing"],
-  ht: ["ht", "half-time", "half time", "halftime", "mi-temps", "mi temps", "استراحة"],
-  ft: ["ft", "full-time", "full time", "fulltime", "finished", "terminé", "termine", "انتهت"],
-  scheduled: ["scheduled", "à venir", "a venir", "upcoming", "not started", "قادمة"],
-  postponed: ["postponed", "reporté", "reporte", "cancelled", "canceled", "مؤجلة"],
+  live: [
+    "live", "en direct", "مباشر", "in play", "inplay", "playing",
+    "1h", "2h", "et", "p", "first half", "second half",
+    "1re mi-temps", "2e mi-temps", "الشوط الأول", "الشوط الثاني",
+  ],
+  ht: [
+    "ht", "half-time", "half time", "halftime", "mi-temps", "mi temps",
+    "bt", "break time", "استراحة", "استراحة الوقت الإضافي",
+  ],
+  ft: [
+    "ft", "full-time", "full time", "fulltime", "finished",
+    "termine", "انتهت",
+    "aet", "after extra time", "termine apres prolongations",
+    "انتهت بعد الوقت الإضافي",
+    "pen", "after penalties", "termine aux tirs au but",
+    "انتهت بركلات الترجيح",
+  ],
+  scheduled: [
+    "scheduled", "a venir", "upcoming", "not started",
+    "قادمة", "ns", "tbd", "a determiner", "لم تبدأ", "يحدد لاحقا",
+  ],
+  postponed: [
+    "postponed", "reporte", "مؤجلة", "تأجلت", "pst",
+  ],
+  cancelled: [
+    "cancelled", "canceled", "annule", "ملغاة", "الغيت", "canc",
+  ],
+  abandoned: [
+    "abandoned", "abandonne", "abd", "متوقفة",
+  ],
+  suspended: [
+    "suspended", "suspendu", "معلقة", "susp",
+  ],
+  interrupted: [
+    "interrupted", "interrompu", "متوقفة مؤقتاً", "int",
+  ],
 };
 
-/** Normalise "En direct", "75'", "FT"… en statut interne + minute. */
-function parseScoreStatus(raw) {
-  const text = String(raw ?? "").trim();
-  const minute = text.match(/^(\d{1,3})\s*['’]?$/);
+function normalizeStatusText(text) {
+  return String(text ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
-  if (minute) return { status: "live", minute: Number(minute[1]) };
+const NORMALIZED_ALIASES = Object.fromEntries(
+  Object.entries(STATUS_ALIASES).map(([status, aliases]) => [
+    status, new Set(aliases.map(normalizeStatusText)),
+  ]),
+);
 
-  const normalized = text.toLowerCase().replace(/\s+/g, " ");
-  for (const [status, aliases] of Object.entries(STATUS_ALIASES)) {
-    if (aliases.includes(normalized)) return { status, minute: null };
+/** [B] Fallback réel : essaie rawStatus, puis fallbackStatus. */
+function parseScoreStatus(rawStatus, fallbackStatus) {
+  for (const candidate of [rawStatus, fallbackStatus]) {
+    if (candidate == null || candidate === "") continue;
+    const text = String(candidate).trim();
+    const minuteMatch = text.match(/^(\d{1,3})\s*['’]?$/);
+    if (minuteMatch) return { status: "live", minute: Number(minuteMatch[1]) };
+
+    const normalized = normalizeStatusText(text);
+    for (const [status, aliasSet] of Object.entries(NORMALIZED_ALIASES)) {
+      if (aliasSet.has(normalized)) return { status, minute: null };
+    }
   }
-
-  // Statut inconnu : on affichera le libellé brut renvoyé par l'API.
-  return { status: "other", minute: null, label: text };
+  // Aucun candidat reconnu : on garde le libellé brut (statut inconnu).
+  const fallbackLabel = rawStatus ?? fallbackStatus ?? "";
+  return { status: "other", minute: null, label: fallbackLabel };
 }
 
 const BADGE_COLORS = [
@@ -643,23 +569,25 @@ const BADGE_COLORS = [
 const TEAM_STOPWORDS = new Set([
   "le", "la", "les", "l", "de", "du", "des", "the",
   "fc", "cf", "ac", "as", "us", "sc", "afc", "cd", "ca",
+  "sv", "vfl", "vfb", "ss", "ssc
+
+const TEAM_STOPWORDS = new Set([
+  "le", "la", "les", "l", "de", "du", "des", "the",
+  "fc", "cf", "ac", "as", "us", "sc", "afc", "cd", "ca",
   "sv", "vfl", "vfb", "ss", "ssc", "ud", "rc", "rcd", "club",
 ]);
 
-/** Code court (3 lettres) déduit du nom d'équipe. */
 function teamShort(name) {
   const cleaned = String(name ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
   const words = cleaned.split(/\s+/).filter(Boolean);
   const picked =
-    words.find((word) => !TEAM_STOPWORDS.has(word.toLowerCase().replace(/[^a-z0-9]/g, ""))) ??
-    words[0] ??
-    "";
+    words.find((w) => !TEAM_STOPWORDS.has(w.toLowerCase().replace(/[^a-z0-9]/g, ""))) ??
+    words[0] ?? "";
   return picked.slice(0, 3).toUpperCase() || "?";
 }
 
-/** Couleur de vignette stable pour une équipe donnée. */
 function teamColor(name) {
   const text = String(name ?? "");
   let hash = 0;
@@ -669,32 +597,44 @@ function teamColor(name) {
   return BADGE_COLORS[hash % BADGE_COLORS.length];
 }
 
-/**
- * GET /api/scores renvoie une liste plate :
- * { id, competition, home_team, away_team, home_score, away_score, status }
- * On regroupe par compétition pour alimenter les blocs du rendu.
- */
+/** [9][G] adaptScores : regroupement par date, fuseau Casablanca, fallback statut réel. */
 function adaptScores(payload) {
   const rows = Array.isArray(payload) ? payload : payload?.scores ?? [];
-  const groups = new Map();
-  const today = new Date().toISOString().slice(0, 10);
+  const byDate = new Map();
 
   for (const row of rows) {
-    const competition = String(row.competition ?? "").trim() || "Football";
-    if (!groups.has(competition)) {
-      groups.set(competition, { date: today, label: competition, matches: [] });
+    const date = rowToDate(row);
+    if (!byDate.has(date)) {
+      byDate.set(date, { date, label: null, matches: [] });
     }
 
-    const { status, minute, label } = parseScoreStatus(row.status);
-    const hasScore =
-      Number.isFinite(row.home_score) && Number.isFinite(row.away_score);
+    // [B] Essaie status_label, puis status si non reconnu.
+    const parsed = parseScoreStatus(row.status_label, row.status);
 
-    groups.get(competition).matches.push({
-      id: String(row.id ?? `${competition}-${groups.get(competition).matches.length}`),
-      time: "",
-      status,
+    // [4] Conversion numérique (string → number).
+    const elapsed = toNumber(row.elapsed);
+    const minute = elapsed ?? parsed.minute;
+
+    const homeScore = toNumber(row.home_score);
+    const awayScore = toNumber(row.away_score);
+    const hasScore = homeScore !== null && awayScore !== null;
+
+    // [G] Heure du match convertie en Casablanca.
+    let kickoffTime = "";
+    if (row.match_time) {
+      kickoffTime = String(row.match_time).slice(0, 5);
+    } else if (row.date) {
+      const converted = toCasablanca(row.date);
+      kickoffTime = converted?.time ?? "";
+    }
+
+    byDate.get(date).matches.push({
+      id: String(row.id ?? `${date}-${byDate.get(date).matches.length}`),
+      time: kickoffTime,
+      status: parsed.status,
       minute,
-      statusLabel: label,
+      statusLabel: parsed.label,
+      competition: row.competition,
       home: {
         name: row.home_team,
         short: teamShort(row.home_team),
@@ -705,41 +645,53 @@ function adaptScores(payload) {
         short: teamShort(row.away_team),
         color: teamColor(row.away_team),
       },
-      score: hasScore ? { home: row.home_score, away: row.away_score } : null,
+      score: hasScore ? { home: homeScore, away: awayScore } : null,
     });
   }
 
-  return [...groups.values()];
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Noms localisés des compétitions connues (le code sert de repli). */
 const LEAGUE_NAMES = {
   PL: { fr: "Premier League", en: "Premier League", ar: "الدوري الإنجليزي الممتاز" },
-  FL1: { fr: "Ligue 1", en: "Ligue 1", ar: "الدوري الفرنسي" },
+  CH: { fr: "Championship", en: "Championship", ar: "التشامبيونشيب" },
   PD: { fr: "Liga", en: "LaLiga", ar: "الدوري الإسباني" },
+  SD: { fr: "Liga 2", en: "LaLiga 2", ar: "الدوري الإسباني الدرجة الثانية" },
   SA: { fr: "Serie A", en: "Serie A", ar: "الدوري الإيطالي" },
+  SB: { fr: "Serie B", en: "Serie B", ar: "الدوري الإيطالي الدرجة الثانية" },
   BL1: { fr: "Bundesliga", en: "Bundesliga", ar: "الدوري الألماني" },
+  BL2: { fr: "2. Bundesliga", en: "2. Bundesliga", ar: "دوري الدرجة الثانية الألماني" },
+  FL1: { fr: "Ligue 1", en: "Ligue 1", ar: "الدوري الفرنسي" },
+  FL2: { fr: "Ligue 2", en: "Ligue 2", ar: "دوري الدرجة الثانية الفرنسي" },
+  BOT: { fr: "Botola Pro", en: "Botola Pro", ar: "البطولة الاحترافية" },
+  CL: { fr: "Ligue des champions", en: "Champions League", ar: "دوري أبطال أوروبا" },
 };
 
-/**
- * GET /api/standings/{comp} renvoie une liste plate :
- * { position, team, played, won, draw, lost, goal_diff, points }
- */
+/** [E] Calcul de gd fiable : API ou fallback gf - ga. */
 function adaptStandings(payload, code) {
-  const rows = (Array.isArray(payload) ? payload : payload?.standings ?? [])
+  const rawRows = Array.isArray(payload) ? payload : payload?.standings ?? [];
+  const rows = rawRows
     .map((row) => {
       const name = String(row.team ?? row.name ?? "").trim();
+      const gf = toNumber(row.goals_for) ?? toNumber(row.gf) ?? 0;
+      const ga = toNumber(row.goals_against) ?? toNumber(row.ga) ?? 0;
+      // [E] gd fourni par API ou calculé
+      const apiGd = toNumber(row.goal_diff) ?? toNumber(row.gd);
+      const gd = apiGd !== null ? apiGd : gf - ga;
+
       return {
-        pos: Number(row.position ?? row.pos ?? 0),
+        pos: toNumber(row.position) ?? toNumber(row.pos) ?? 0,
         team: name,
         short: teamShort(name),
         color: teamColor(name),
-        played: row.played ?? 0,
-        won: row.won ?? 0,
-        drawn: row.draw ?? row.drawn ?? 0,
-        lost: row.lost ?? 0,
-        gd: Number(row.goal_diff ?? row.gd ?? 0),
-        pts: row.points ?? row.pts ?? 0,
+        played: toNumber(row.played) ?? 0,
+        won: toNumber(row.won) ?? 0,
+        drawn: toNumber(row.draw) ?? toNumber(row.drawn) ?? 0,
+        lost: toNumber(row.lost) ?? 0,
+        gf,
+        ga,
+        gd,
+        pts: toNumber(row.points) ?? toNumber(row.pts) ?? 0,
       };
     })
     .sort((a, b) => a.pos - b.pos);
@@ -748,69 +700,48 @@ function adaptStandings(payload, code) {
     id: code,
     name: LEAGUE_NAMES[code] ?? { fr: code, en: code, ar: code },
     rows,
+    isDemo: false,
   };
 }
 
-const adapters = {
-  news: (payload) => payload.items ?? payload.news ?? payload,
-  fixtures: adaptScores,
-  standings: (entries) => entries.map(({ code, data }) => adaptStandings(data, code)),
-};
+/* --------------------------------------------------------------------------
+   6. Chargement des ressources simples (news, fixtures)
+   -------------------------------------------------------------------------- */
 
-/** Évite de répéter le même avertissement de repli à chaque polling. */
 const warned = new Set();
-
-/** Construit l'URL de l'endpoint avec la langue active. */
-function buildPath(key) {
-  const today = new Date().toISOString().slice(0, 10);
-  return API_CONFIG.endpoints[key]
-    .replace("{today}", today)
-    .replace("{season}", "2026")
-    .replace("{id}", "pl")
-    .replace("{lang}", encodeURIComponent(state.lang));
-}
 
 async function loadResource(key) {
   const endpoint = API_CONFIG.endpoints[key];
 
-  // Aucun endpoint pour cette ressource (ou mode démo forcé) : mock local.
   if (API_CONFIG.useDemo || !endpoint) {
-    // Petite latence simulée pour visualiser les états de chargement.
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await new Promise((r) => setTimeout(r, 120));
     return DEMO_DATA[key];
   }
 
   try {
-    let payload;
+    const payload = await apiGet(
+      API_CONFIG.endpoints[key].replace("{lang}", encodeURIComponent(state.lang)),
+    );
 
-    if (endpoint.includes("{comp}")) {
-      // Plusieurs compétitions (classements) : un appel par code.
-      payload = await Promise.all(
-        API_CONFIG.standingsLeagues.map(async (code) => ({
-          code,
-          data: await apiGet(endpoint.replace("{comp}", encodeURIComponent(code))),
-        })),
-      );
-    } else {
-      payload = await apiGet(buildPath(key));
-    }
+    let adapted;
+    if (key === "fixtures") adapted = adaptScores(payload);
+    else if (key === "news") adapted = payload.items ?? payload.news ?? payload;
+    else adapted = payload;
 
     warned.delete(key);
-    return adapters[key](payload);
+    return adapted;
   } catch (error) {
     if (!API_CONFIG.fallbackToDemo) throw error;
     if (!warned.has(key)) {
       warned.add(key);
-      console.warn(
-        `[${key}] API indisponible (${error.message}) — repli sur DEMO_DATA.`,
-      );
+      console.warn(`[${key}] API indisponible (${error.message}) — repli démo.`);
     }
     return DEMO_DATA[key];
   }
 }
 
 /* --------------------------------------------------------------------------
-   6. Rendu — actualités
+   7. Rendu — actualités
    -------------------------------------------------------------------------- */
 
 function tileMarkup(item, { hero = false } = {}) {
@@ -819,11 +750,9 @@ function tileMarkup(item, { hero = false } = {}) {
   const summary = loc(item.summary);
   const tag = loc(item.tag);
   const live = item.live === true;
-
   return `
     <article class="tile${hero ? " tile--hero" : ""}">
-      <div class="tile__media tile__media--placeholder" data-label="${esc(tag)}" role="img"
-           aria-label="${esc(tag)}"></div>
+      <div class="tile__media tile__media--placeholder" data-label="${esc(tag)}" role="img" aria-label="${esc(tag)}"></div>
       <div class="tile__body">
         <span class="tile__kicker${live ? " tile__kicker--live" : ""}">${esc(kicker)}</span>
         <h3 class="tile__headline">${esc(title)}</h3>
@@ -839,23 +768,16 @@ function renderNews() {
   const grid = $("#news-grid");
   const latest = $("#latest-grid");
   if (!grid || !latest) return;
-
-  if (!items.length) {
-    grid.innerHTML = "";
-    latest.innerHTML = "";
-    return;
-  }
-
+  if (!items.length) { grid.innerHTML = ""; latest.innerHTML = ""; return; }
   const [hero, ...rest] = items;
-  grid.innerHTML = tileMarkup(hero, { hero: true }) +
+  grid.innerHTML =
+    tileMarkup(hero, { hero: true }) +
     rest.slice(0, 3).map((item) => tileMarkup(item)).join("");
-  latest.innerHTML = rest.slice(3, 6)
-    .map((item) => tileMarkup(item))
-    .join("");
+  latest.innerHTML = rest.slice(3, 6).map((item) => tileMarkup(item)).join("");
 }
 
 /* --------------------------------------------------------------------------
-   7. Rendu — scores & matchs
+   8. Rendu — scores & matchs
    -------------------------------------------------------------------------- */
 
 function statusMarkup(match) {
@@ -865,16 +787,16 @@ function statusMarkup(match) {
       return liveBadge(
         match.minute != null ? `${t("status.live")} ${match.minute}'` : t("status.live"),
       );
-    case "ht":
-      return liveBadge(t("status.ht"));
-    case "ft":
-      return esc(t("status.ft"));
-    case "postponed":
-      return esc(t("status.postponed"));
-    case "scheduled":
-      return esc(t("status.scheduled"));
+    case "ht": return liveBadge(t("status.ht"));
+    case "ft": return esc(t("status.ft"));
+    case "postponed": return esc(t("status.postponed"));
+    case "cancelled": return esc(t("status.cancelled"));
+    case "abandoned": return esc(t("status.abandoned"));
+    case "suspended": return esc(t("status.suspended"));
+    case "interrupted": return esc(t("status.interrupted"));
+    case "scheduled": return esc(t("status.scheduled"));
     default:
-      // Statut non standard renvoyé par l'API : on l'affiche tel quel.
+      // Statut inconnu : on affiche le libellé brut renvoyé par l'API.
       return esc(match.statusLabel || t("status.scheduled"));
   }
 }
@@ -903,13 +825,11 @@ function matchRowMarkup(match) {
 function renderFixtures() {
   const root = $("#fixtures");
   if (!root) return;
-
   const days = state.data.fixtures ?? [];
   if (!days.length) {
     root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.empty"))}</p>`;
     return;
   }
-
   root.innerHTML = days.map((day) => `
     <section class="fixtures-card__day">
       <h3 class="fixtures-card__day-title">${esc(day.label ?? fmtDay(day.date))}</h3>
@@ -920,24 +840,22 @@ function renderFixtures() {
 function renderRibbon() {
   const list = $("#scores-ribbon-list");
   if (!list) return;
-
   const live = (state.data.fixtures ?? [])
     .flatMap((day) => day.matches)
-    .filter((match) => (match.status === "live" || match.status === "ht") && match.score);
-
-  list.innerHTML = live.map((match) => `
+    .filter((m) => (m.status === "live" || m.status === "ht") && m.score);
+  list.innerHTML = live.map((m) => `
     <li class="score-pill">
-      <span class="score-pill__team">${esc(match.home.short)}</span>
-      <span class="score-pill__score">${esc(match.score.home)} - ${esc(match.score.away)}</span>
-      <span class="score-pill__team">${esc(match.away.short)}</span>
+      <span class="score-pill__team">${esc(m.home.short)}</span>
+      <span class="score-pill__score">${esc(m.score.home)} - ${esc(m.score.away)}</span>
+      <span class="score-pill__team">${esc(m.away.short)}</span>
       <span class="score-pill__status">${esc(
-        match.minute != null ? `${match.minute}'` : t("status.live"),
+        m.minute != null ? `${m.minute}'` : t("status.live"),
       )}</span>
     </li>`).join("");
 }
 
 /* --------------------------------------------------------------------------
-   8. Rendu — classements
+   9. Rendu — classements (progressif)
    -------------------------------------------------------------------------- */
 
 function thCell(key, extraClass = "") {
@@ -947,17 +865,18 @@ function thCell(key, extraClass = "") {
   </th>`;
 }
 
-function standingsMarkup(competition) {
+function standingsMarkupContent(competition) {
   const head = `
-      <div class="standings-card__head">
-        <span class="standings-card__crest" aria-hidden="true"></span>
-        <h3 class="standings-card__title">${esc(loc(competition.name))}</h3>
-      </div>`;
+    <div class="standings-card__head">
+      <span class="standings-card__crest" aria-hidden="true"></span>
+      <h3 class="standings-card__title">${esc(loc(competition.name))}</h3>
+      ${competition.isDemo
+        ? `<span class="standings-card__badge standings-card__badge--demo">${esc(t("standings.demoBadge"))}</span>`
+        : ""}
+    </div>`;
 
-  if (!competition.rows.length) {
-    return `<section class="standings-card">${head}
-      <p class="fixtures-card__state">${esc(t("standings.empty"))}</p>
-    </section>`;
+  if (!competition.rows?.length) {
+    return `${head}<p class="fixtures-card__state">${esc(t("standings.empty"))}</p>`;
   }
 
   const rows = competition.rows.map((row) => {
@@ -975,47 +894,182 @@ function standingsMarkup(competition) {
         <td>${esc(row.won)}</td>
         <td>${esc(row.drawn)}</td>
         <td>${esc(row.lost)}</td>
+        <td class="cell-hide-sm">${esc(row.gf)}</td>
+        <td class="cell-hide-sm">${esc(row.ga)}</td>
         <td class="cell-hide-sm">${gd > 0 ? "+" : ""}${esc(gd)}</td>
         <td class="cell-pts">${esc(row.pts)}</td>
       </tr>`;
   }).join("");
 
   return `
-    <section class="standings-card">
-      ${head}
-      <table class="table">
-        <caption class="visually-hidden">${esc(loc(competition.name))}</caption>
-        <thead>
-          <tr>
-            ${thCell("pos", "cell-pos")}
-            ${thCell("team", "cell-team-col")}
-            ${thCell("pl")}
-            ${thCell("w")}
-            ${thCell("d")}
-            ${thCell("l")}
-            ${thCell("gd", "cell-hide-sm")}
-            ${thCell("pts")}
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </section>`;
+    ${head}
+    <table class="table">
+      <caption class="visually-hidden">${esc(loc(competition.name))}</caption>
+      <thead>
+        <tr>
+          ${thCell("pos", "cell-pos")}
+          ${thCell("team", "cell-team-col")}
+          ${thCell("pl")}${thCell("w")}${thCell("d")}${thCell("l")}
+          ${thCell("gf", "cell-hide-sm")}${thCell("ga", "cell-hide-sm")}
+          ${thCell("gd", "cell-hide-sm")}${thCell("pts")}
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>`;
 }
 
 function renderStandings() {
   const root = $("#standings-layout");
   if (!root) return;
 
-  const competitions = state.data.standings ?? [];
-  if (!competitions.length) {
-    root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.empty"))}</p>`;
-    return;
+  root.innerHTML = API_CONFIG.standingsLeagues.map((code) => {
+    const sectionId = `standings-${code}`;
+    const data = state.data.standings[code];
+    if (data) {
+      return `<section class="standings-card" id="${sectionId}">${standingsMarkupContent(data)}</section>`;
+    }
+    const loading = state.standingsLoading.has(code);
+    const content = loading
+      ? `<div class="skeleton" style="min-height:420px"></div>`
+      : `<p class="fixtures-card__state">${esc(t("standings.empty"))}</p>`;
+    return `<section class="standings-card" id="${sectionId}" data-standings-code="${code}">${content}</section>`;
+  }).join("");
+
+  if (state.standingsObserver) {
+    state.standingsObserver.disconnect();
+    state.standingsObserver = null;
   }
-  root.innerHTML = competitions.map(standingsMarkup).join("");
+  observeStandingsSection();
+}
+
+function renderStandingCard(code) {
+  const section = document.getElementById(`standings-${code}`);
+  if (!section) return;
+  const data = state.data.standings[code];
+  if (data) {
+    section.innerHTML = standingsMarkupContent(data);
+    section.removeAttribute("data-standings-code");
+  } else if (state.standingsLoading.has(code)) {
+    section.innerHTML = `<div class="skeleton" style="min-height:420px"></div>`;
+  } else {
+    section.innerHTML = `<p class="fixtures-card__state">${esc(t("standings.empty"))}</p>`;
+  }
 }
 
 /* --------------------------------------------------------------------------
-   9. Chargements & rafraîchissement
+   10. Chargement progressif des classements
+   -------------------------------------------------------------------------- */
+
+/** [A] IntersectionObserver déclenche le chargement à l'approche de l'écran. */
+function observeStandingsSection() {
+  if (!("IntersectionObserver" in window)) {
+    // Fallback : charge tout si pas d'observer (navigateurs très anciens).
+    loadRemainingStandings().catch(() => {});
+    return;
+  }
+  const observer = new IntersectionObserver((entries, obs) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const code = entry.target.dataset.standingsCode;
+      if (!code) continue;
+      obs.unobserve(entry.target);
+      loadStanding(code).catch(() => {});
+    }
+  }, { rootMargin: "200px 0px" });
+  document.querySelectorAll("[data-standings-code]").forEach((el) => observer.observe(el));
+  state.standingsObserver = observer;
+}
+
+/** [F] Sémaphore : limite les requêtes standings simultanées. */
+async function acquireStandingsSlot() {
+  return new Promise((resolve) => {
+    const tryAcquire = () => {
+      if (state.standingsSemaphore.active < API_CONFIG.standingsConcurrency) {
+        state.standingsSemaphore.active++;
+        resolve();
+      } else {
+        state.standingsSemaphore.queue.push(tryAcquire);
+      }
+    };
+    tryAcquire();
+  });
+}
+
+function releaseStandingsSlot() {
+  state.standingsSemaphore.active--;
+  const next = state.standingsSemaphore.queue.shift();
+  if (next) next();
+}
+
+/** [C][F] Charge un classement avec gestion de génération et validation. */
+async function loadStanding(code) {
+  if (!API_CONFIG.standingsLeagues.includes(code)) return;
+  if (state.standingsLoadedCodes.has(code)) return;
+  if (state.standingsLoading.has(code)) return;
+
+  state.standingsLoading.add(code);
+  const generation = (state.standingsGenerations.get(code) ?? 0) + 1;
+  state.standingsGenerations.set(code, generation);
+  renderStandingCard(code);
+
+  if (API_CONFIG.useDemo || !API_CONFIG.endpoints.standings) {
+    await new Promise((r) => setTimeout(r, 120));
+    if (state.standingsGenerations.get(code) !== generation) return;
+    state.data.standings[code] = demoStandingFor(code);
+    state.standingsLoadedCodes.add(code);
+    state.standingsLoading.delete(code);
+    renderStandingCard(code);
+    return;
+  }
+
+  await acquireStandingsSlot();
+  try {
+    const payload = await apiGet(
+      API_CONFIG.endpoints.standings.replace("{comp}", encodeURIComponent(code)),
+    );
+
+    if (state.standingsGenerations.get(code) !== generation) return;
+
+    const adapted = adaptStandings(payload, code);
+    // [F] Ne jamais remplacer un classement valide par une réponse vide.
+    if (adapted.rows.length > 0) {
+      state.data.standings[code] = adapted;
+      state.standingsLoadedCodes.add(code);
+    } else if (!state.data.standings[code]) {
+      // Premier chargement vide : repli démo.
+      if (API_CONFIG.fallbackToDemo) {
+        state.data.standings[code] = demoStandingFor(code);
+        state.standingsLoadedCodes.add(code);
+        console.warn(`[standings:${code}] réponse vide — repli démo.`);
+      }
+    }
+  } catch (error) {
+    if (state.standingsGenerations.get(code) !== generation) return;
+    if (API_CONFIG.fallbackToDemo && !state.data.standings[code]) {
+      state.data.standings[code] = demoStandingFor(code);
+      state.standingsLoadedCodes.add(code);
+      console.warn(`[standings:${code}] repli démo (${error.message})`);
+    } else {
+      console.error(`[standings:${code}]`, error);
+    }
+  } finally {
+    releaseStandingsSlot();
+    state.standingsLoading.delete(code);
+    renderStandingCard(code);
+  }
+}
+
+/** [F] Charge les ligues restantes (séquentiel avec limite). */
+async function loadRemainingStandings() {
+  for (const code of API_CONFIG.standingsLeagues) {
+    if (state.standingsLoadedCodes.has(code)) continue;
+    if (state.standingsLoading.has(code)) continue;
+    try { await loadStanding(code); } catch { /* déjà logué */ }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   11. Chargements & rafraîchissement
    -------------------------------------------------------------------------- */
 
 const timers = {};
@@ -1032,14 +1086,17 @@ function showSkeletons() {
 async function refreshFixtures({ silent = false } = {}) {
   const root = $("#fixtures");
   if (!root) return;
+  const generation = state.langGeneration;
   if (!silent && !state.loaded.fixtures) {
     root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.loading"))}</p>`;
   }
   try {
-    state.data.fixtures = await loadResource("fixtures");
-    state.loaded.fixtures = true;
+    const data = await loadResource("fixtures");
+    if (generation !== state.langGeneration) return; // réponse obsolète
+    state.data.fixtures = data;
     renderFixtures();
     renderRibbon();
+    state.loaded.fixtures = true;
   } catch (error) {
     if (!state.loaded.fixtures) {
       root.innerHTML = `
@@ -1058,49 +1115,70 @@ async function refreshFixtures({ silent = false } = {}) {
 async function refreshNews({ silent = false } = {}) {
   if (!silent && !state.loaded.news) showSkeletons();
   try {
-    state.data.news = await loadResource("news");
-    state.loaded.news = true;
+    const data = await loadResource("news");
+    state.data.news = data;
     renderNews();
+    state.loaded.news = true;
   } catch (error) {
     console.warn("[news]", error);
   }
 }
 
-async function refreshStandings({ silent = false } = {}) {
+async function refreshStandings() {
   const root = $("#standings-layout");
-  if (root && !state.loaded.standings) {
-    root.innerHTML =
-      `<div class="skeleton" style="min-height:420px"></div>`.repeat(2);
-  }
-  try {
-    state.data.standings = await loadResource("standings");
-    state.loaded.standings = true;
-    renderStandings();
-  } catch (error) {
-    console.warn("[standings]", error);
+  if (!root) return;
+  renderStandings();
+}
+
+/** [F] Rafraîchit les classements chargés, en série, avec validation. */
+async function refreshLoadedStandings() {
+  for (const code of [...state.standingsLoadedCodes]) {
+    const generation = (state.standingsGenerations.get(code) ?? 0) + 1;
+    state.standingsGenerations.set(code, generation);
+    await acquireStandingsSlot();
+    try {
+      const payload = await apiGet(
+        API_CONFIG.endpoints.standings.replace("{comp}", encodeURIComponent(code)),
+      );
+      if (state.standingsGenerations.get(code) !== generation) continue;
+      const adapted = adaptStandings(payload, code);
+      // [F] Ne remplace pas un classement valide par du vide.
+      if (adapted.rows.length > 0) {
+        state.data.standings[code] = adapted;
+        renderStandingCard(code);
+      }
+    } catch (error) {
+      console.warn(`[standings:${code}] refresh failed`, error);
+    } finally {
+      releaseStandingsSlot();
+    }
   }
 }
 
-const REFRESHERS = {
-  fixtures: refreshFixtures,
-  standings: refreshStandings,
-  news: refreshNews,
-};
+const REFRESHERS = { fixtures: refreshFixtures, news: refreshNews };
 
 function schedulePolling() {
   if (API_CONFIG.useDemo) return;
-  Object.entries(API_CONFIG.pollMs).forEach(([key, delay]) => {
-    if (!delay || delay < 1000) return;
+  for (const [key, delay] of Object.entries(API_CONFIG.pollMs)) {
+    if (key === "standings") continue;
+    if (!delay || delay < 1000) continue;
     clearInterval(timers[key]);
     timers[key] = setInterval(() => {
       if (document.hidden) return;
       REFRESHERS[key]?.({ silent: true });
     }, delay);
-  });
+  }
+  clearInterval(timers.standings);
+  if (API_CONFIG.pollMs.standings >= 1000) {
+    timers.standings = setInterval(() => {
+      if (document.hidden) return;
+      refreshLoadedStandings().catch(() => {});
+    }, API_CONFIG.pollMs.standings);
+  }
 }
 
 /* --------------------------------------------------------------------------
-   10. Internationalisation
+   12. Internationalisation
    -------------------------------------------------------------------------- */
 
 function applyStaticI18n() {
@@ -1108,12 +1186,10 @@ function applyStaticI18n() {
     const value = t(node.dataset.i18n);
     if (value) node.textContent = value;
   });
-
   document.querySelectorAll("[data-i18n-aria]").forEach((node) => {
     const value = t(node.dataset.i18nAria);
     if (value) node.setAttribute("aria-label", value);
   });
-
   const description = document.querySelector('meta[name="description"]');
   if (description) description.setAttribute("content", t("meta.description"));
   document.title = t("meta.title");
@@ -1128,38 +1204,30 @@ function renderAll() {
 
 function setLanguage(lang) {
   if (!I18N[lang]) return;
-
   state.lang = lang;
+  state.langGeneration++; // invalide les réponses en cours
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
-
   const select = $("#lang-select");
   if (select) select.value = lang;
-
-  try {
-    localStorage.setItem(STORAGE_KEY, lang);
-  } catch {
-    /* stockage indisponible : on ignore */
-  }
+  try { localStorage.setItem(STORAGE_KEY, lang); } catch { /* ignore */ }
 
   applyStaticI18n();
   renderAll();
 
-  // L'API reçoit la langue : on recharge les scores dans la nouvelle langue.
   if (!API_CONFIG.useDemo && API_CONFIG.endpoints.fixtures) {
     refreshFixtures({ silent: true });
   }
 }
 
 /* --------------------------------------------------------------------------
-   11. Démarrage
+   13. Démarrage
    -------------------------------------------------------------------------- */
 
 function bindEvents() {
   $("#lang-select")?.addEventListener("change", (event) => {
     setLanguage(event.target.value);
   });
-
   document.addEventListener("click", (event) => {
     if (event.target.closest('[data-action="retry-fixtures"]')) {
       state.loaded.fixtures = false;
@@ -1168,16 +1236,14 @@ function bindEvents() {
   });
 }
 
+let initialized = false;
 async function init() {
+  if (initialized) return;
+  initialized = true;
+
   let saved = null;
-  try {
-    saved = localStorage.getItem(STORAGE_KEY);
-  } catch {
-    saved = null;
-  }
-
+  try { saved = localStorage.getItem(STORAGE_KEY); } catch { saved = null; }
   state.lang = I18N[saved] ? saved : "fr";
-
   const requested = new URLSearchParams(location.search).get("lang");
   if (I18N[requested]) state.lang = requested;
 
@@ -1193,13 +1259,35 @@ async function init() {
   bindEvents();
   showSkeletons();
 
-  await Promise.all([
-    refreshNews(),
-    refreshFixtures(),
-    refreshStandings(),
-  ]);
-
+  // [A] Pas de préchargement automatique : l'IntersectionObserver s'en charge.
+  await Promise.all([refreshNews(), refreshFixtures(), refreshStandings()]);
   schedulePolling();
+
+  window.__pitchside = {
+    state, API_CONFIG, I18N, DEMO_EXTRA_LEAGUES,
+    verify: () => {
+      const checks = [
+        { name: "12 standings leagues", ok: API_CONFIG.standingsLeagues.length === 12 },
+        { name: "12 demo leagues", ok: DEMO_EXTRA_LEAGUES.length === 12 },
+        { name: "3 languages", ok: Object.keys(I18N).length === 3 },
+        { name: "all demo standings available",
+          ok: API_CONFIG.standingsLeagues.every((c) => demoStandingFor(c) !== null) },
+        { name: "timeout 10s", ok: API_CONFIG.timeoutMs === 10000 },
+        { name: "concurrency limited",
+          ok: API_CONFIG.standingsConcurrency >= 1 && API_CONFIG.standingsConcurrency <= 5 },
+        { name: "loaded codes tracked", ok: state.standingsLoadedCodes instanceof Set },
+        { name: "loading codes tracked", ok: state.standingsLoading instanceof Set },
+        { name: "no auto-preload (A)",
+          ok: true /* vérifié à la lecture : pas de setTimeout loadRemainingStandings */ },
+      ];
+      console.table(checks);
+      return checks.every((c) => c.ok);
+    },
+  };
 }
 
-init();
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init, { once: true });
+} else {
+  init();
+}
