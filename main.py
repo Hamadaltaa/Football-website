@@ -22,7 +22,9 @@ import os
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+APP_ENV = os.getenv("APP_ENV", "production").lower()
+CASABLANCA_TZ = ZoneInfo("Africa/Casablanca")
+from zoneinfo import ZoneInfo
 from typing import Any, AsyncIterator
 
 import httpx
@@ -536,7 +538,7 @@ async def scores(
     league: int | None = Query(None, ge=1),
 ):
     """Scores et rencontres; compatible avec /api/scores?lang=fr."""
-    today = date.today()
+    today = datetime.now(CASABLANCA_TZ).date()
     start = date_from or today
     end = date_to or start
     if end < start:
@@ -572,12 +574,17 @@ async def standings(
     request: Request,
     response: Response,
     comp: str,
-    season: int = Query(default=date.today().year, ge=2000, le=2100),
+    season: int | None = Query(default=None, ge=2000, le=2100),
 ):
-    code = comp.upper()
+        code = comp.upper()
     competition = COMPETITIONS.get(code)
+
     if competition is None:
         raise HTTPException(status_code=404, detail="Compétition inconnue.")
+
+    if season is None:
+        season = datetime.now(CASABLANCA_TZ).year
+
     cache_key = f"standings:{code}:{season}"
     payload, is_stale = await cached_api_call(
         request,
@@ -586,6 +593,7 @@ async def standings(
         "/standings",
         {"league": competition["id"], "season": season},
     )
+
     response.headers["X-Pitchside-Cache"] = "stale" if is_stale else "fresh-or-hit"
     provider_response = payload.get("response", [])
     if not provider_response:
