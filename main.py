@@ -22,10 +22,9 @@ import os
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
-APP_ENV = os.getenv("APP_ENV", "production").lower()
-CASABLANCA_TZ = ZoneInfo("Africa/Casablanca")
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timezone
 from typing import Any, AsyncIterator
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
@@ -44,6 +43,7 @@ API_BASE_URL = os.getenv(
 ).rstrip("/")
 API_KEY = os.getenv("API_FOOTBALL_KEY", "").strip()
 APP_ENV = os.getenv("APP_ENV", "production").lower()
+CASABLANCA_TZ = ZoneInfo("Africa/Casablanca")
 REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "12"))
 API_MIN_INTERVAL = max(0.0, float(os.getenv("API_MIN_INTERVAL", "6.3")))
 
@@ -576,7 +576,7 @@ async def standings(
     comp: str,
     season: int | None = Query(default=None, ge=2000, le=2100),
 ):
-        code = comp.upper()
+    code = comp.upper()
     competition = COMPETITIONS.get(code)
 
     if competition is None:
