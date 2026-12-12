@@ -551,7 +551,7 @@ async def scores(
         params["live"] = "all"
         cache_key = "fixtures:live:all"
     else:
-        params.update({"from": start.isoformat(), "to": end.isoformat(), "timezone": "Africa/Casablanca"})
+        params.update({"date": start.isoformat(), "timezone": "Africa/Casablanca"})
         if league:
             params["league"] = league
         cache_key = f"fixtures:{start}:{end}:{league or 'all'}"
