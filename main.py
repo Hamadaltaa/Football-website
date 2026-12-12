@@ -1,120 +1,645 @@
-import time
-from datetime import date, timedelta
-import httpx
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+"""
+Pitchside — API backend (API-Football / FastAPI)
 
-app = FastAPI(title="API Football Temps Réel")
+Variables d'environnement :
+  API_FOOTBALL_KEY       Clé API-Football (obligatoire en production)
+  API_FOOTBALL_BASE_URL  Par défaut https://v3.football.api-sports.io
+  APP_ENV                production / development / test
+  CORS_ORIGINS           Origines séparées par des virgules
+  REQUEST_TIMEOUT        Timeout HTTP en secondes (défaut 12)
+  API_MIN_INTERVAL       Intervalle minimum entre appels API (défaut 6.3 s)
+  CACHE_TTL_FIXTURES     Cache des matchs (défaut 60 s)
+  CACHE_TTL_STANDINGS    Cache des classements (défaut 21600 s)
+
+Ce fichier n'embarque aucune clé secrète. Configure API_FOOTBALL_KEY dans Railway.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from typing import Any, AsyncIterator
+
+import httpx
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+logging.basicConfig(
+    level=LOG_LEVEL,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("pitchside")
+
+API_BASE_URL = os.getenv(
+    "API_FOOTBALL_BASE_URL", "https://v3.football.api-sports.io"
+).rstrip("/")
+API_KEY = os.getenv("API_FOOTBALL_KEY", "").strip()
+APP_ENV = os.getenv("APP_ENV", "production").lower()
+REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "12"))
+API_MIN_INTERVAL = max(0.0, float(os.getenv("API_MIN_INTERVAL", "6.3")))
+
+FIXTURES_TTL = max(5, int(os.getenv("CACHE_TTL_FIXTURES", "60")))
+STANDINGS_TTL = max(60, int(os.getenv("CACHE_TTL_STANDINGS", "21600")))
+CACHE_PURGE_INTERVAL = max(30, int(os.getenv("CACHE_PURGE_INTERVAL", "300")))
+CACHE_STALE_TTL = max(0, int(os.getenv("CACHE_STALE_TTL", "3600")))
+PURGE_MAX_FAILURES = max(
+    1,
+    int(os.getenv("PURGE_MAX_CONSECUTIVE_FAILURES", os.getenv("PURGE_MAX_FAILURES", "3"))),
+)
+BACKGROUND_STOP_TIMEOUT = max(1.0, float(os.getenv("BACKGROUND_STOP_TIMEOUT", "5")))
+
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "https://hamadaltaa.github.io,http://localhost:5500,http://127.0.0.1:5500",
+    ).split(",")
+    if origin.strip()
+]
+
+# IDs API-Football. À ajuster dans ce dictionnaire si le fournisseur modifie son catalogue.
+COMPETITIONS: dict[str, dict[str, Any]] = {
+    "PL": {"id": 39, "name": "Premier League", "country": "England"},
+    "CH": {"id": 40, "name": "Championship", "country": "England"},
+    "PD": {"id": 140, "name": "La Liga", "country": "Spain"},
+    "SD": {"id": 141, "name": "La Liga 2", "country": "Spain"},
+    "SA": {"id": 135, "name": "Serie A", "country": "Italy"},
+    "SB": {"id": 136, "name": "Serie B", "country": "Italy"},
+    "BL1": {"id": 78, "name": "Bundesliga", "country": "Germany"},
+    "BL2": {"id": 79, "name": "2. Bundesliga", "country": "Germany"},
+    "FL1": {"id": 61, "name": "Ligue 1", "country": "France"},
+    "FL2": {"id": 62, "name": "Ligue 2", "country": "France"},
+    "BOT": {"id": 200, "name": "Botola Pro", "country": "Morocco"},
+    "CL": {"id": 2, "name": "UEFA Champions League", "country": "World"},
+    "EL": {"id": 3, "name": "UEFA Europa League", "country": "World"},
+    "ECL": {"id": 848, "name": "UEFA Conference League", "country": "World"},
+}
+
+LIVE_STATUSES = {"1H", "HT", "2H", "ET", "BT", "P", "LIVE"}
+FINISHED_STATUSES = {"FT", "AET", "PEN"}
+
+
+@dataclass
+class CacheEntry:
+    value: Any
+    expires_at: float
+    stale_until: float
+
+
+class TTLCache:
+    """Cache mémoire avec fenêtre stale-if-error bornée."""
+
+    def __init__(self) -> None:
+        self._items: dict[str, CacheEntry] = {}
+        self._lock = asyncio.Lock()
+
+    async def get(self, key: str) -> Any | None:
+        async with self._lock:
+            entry = self._items.get(key)
+            if entry is None or entry.expires_at <= time.monotonic():
+                return None
+            return entry.value
+
+    async def get_stale(self, key: str) -> Any | None:
+        async with self._lock:
+            entry = self._items.get(key)
+            now = time.monotonic()
+            if entry is None or entry.expires_at > now or entry.stale_until <= now:
+                return None
+            return entry.value
+
+    async def set(self, key: str, value: Any, ttl: int, stale_ttl: int = CACHE_STALE_TTL) -> None:
+        now = time.monotonic()
+        async with self._lock:
+            self._items[key] = CacheEntry(value, now + ttl, now + ttl + max(0, stale_ttl))
+
+    async def purge_expired(self) -> int:
+        now = time.monotonic()
+        async with self._lock:
+            expired = [key for key, item in self._items.items() if item.stale_until <= now]
+            for key in expired:
+                self._items.pop(key, None)
+            return len(expired)
+
+    async def clear(self) -> None:
+        async with self._lock:
+            self._items.clear()
+
+    async def size(self) -> int:
+        async with self._lock:
+            return len(self._items)
+
+
+class Metrics:
+    """Compteurs protégés contre les mises à jour concurrentes."""
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._values = {"cache_hits": 0, "cache_misses": 0, "upstream_success": 0, "stale_fallbacks": 0}
+        self.started_at = datetime.now(timezone.utc).isoformat()
+
+    async def increment(self, name: str) -> None:
+        async with self._lock:
+            self._values[name] = self._values.get(name, 0) + 1
+
+    async def snapshot(self) -> dict[str, Any]:
+        async with self._lock:
+            return {**self._values, "started_at": self.started_at}
+
+
+class APIRequestLimiter:
+    """Sérialise les requêtes sortantes et impose un délai minimum."""
+
+    def __init__(self, min_interval: float) -> None:
+        self.min_interval = min_interval
+        self._lock = asyncio.Lock()
+        self._last_request = 0.0
+
+    async def wait_turn(self) -> None:
+        async with self._lock:
+            delay = self.min_interval - (time.monotonic() - self._last_request)
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._last_request = time.monotonic()
+
+
+class APIFootballClient:
+    def __init__(self, client: httpx.AsyncClient, limiter: APIRequestLimiter) -> None:
+        self.client = client
+        self.limiter = limiter
+
+    async def get(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        await self.limiter.wait_turn()
+        try:
+            response = await self.client.get(endpoint, params=params)
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.TimeoutException as exc:
+            logger.warning("API-Football timeout endpoint=%s", endpoint)
+            raise HTTPException(status_code=504, detail="Le fournisseur football ne répond pas à temps.") from exc
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            logger.error("API-Football HTTP error endpoint=%s status=%s", endpoint, status)
+            if status == 429:
+                raise HTTPException(status_code=503, detail="Limite temporaire du fournisseur atteinte.") from exc
+            raise HTTPException(status_code=502, detail="Erreur du fournisseur football.") from exc
+        except (httpx.RequestError, ValueError) as exc:
+            logger.exception("API-Football request/JSON error endpoint=%s", endpoint)
+            raise HTTPException(status_code=502, detail="Réponse invalide du fournisseur football.") from exc
+
+        errors = payload.get("errors")
+        if errors:
+            logger.warning("API-Football returned errors endpoint=%s errors=%s", endpoint, errors)
+            raise HTTPException(status_code=502, detail="Le fournisseur football a retourné une erreur.")
+        return payload
+
+
+async def cached_api_call(request: Request, key: str, ttl: int, endpoint: str, params: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
+    """Retourne (payload, stale); stale uniquement si le fournisseur échoue."""
+    cache: TTLCache = request.app.state.cache
+    cached = await cache.get(key)
+    if cached is not None:
+        await request.app.state.metrics.increment("cache_hits")
+        return cached, False
+    await request.app.state.metrics.increment("cache_misses")
+    api: APIFootballClient = request.app.state.api
+    try:
+        payload = await api.get(endpoint, params)
+    except HTTPException:
+        stale = await cache.get_stale(key)
+        if stale is None:
+            raise
+        await request.app.state.metrics.increment("stale_fallbacks")
+        logger.warning("Serving stale cache after provider failure key=%s", key)
+        return stale, True
+    await cache.set(key, payload, ttl)
+    await request.app.state.metrics.increment("upstream_success")
+    return payload, False
+
+
+async def purge_loop(cache: TTLCache, interval: int, max_failures: int = PURGE_MAX_FAILURES) -> None:
+    """Purge périodique; erreurs journalisées, retries bornés, annulation propagée."""
+    failures = 0
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            removed = await cache.purge_expired()
+            failures = 0
+            if removed:
+                logger.info("Cache purge: %s entrées expirées supprimées", removed)
+        except asyncio.CancelledError:
+            logger.info("Tâche de purge annulée")
+            raise
+        except Exception:
+            failures += 1
+            logger.exception("Échec purge cache (%s/%s)", failures, max_failures)
+            if failures >= max_failures:
+                logger.critical("purge_loop arrêtée après %s échecs consécutifs", failures)
+                raise
+            backoff_seconds = min(2 ** failures, 30)
+            logger.warning(
+                "Nouvelle tentative de purge dans %.1f s (%s/%s échecs)",
+                backoff_seconds, failures, max_failures,
+            )
+            await asyncio.sleep(backoff_seconds)
+
+
+async def stop_background_task(task: asyncio.Task[Any], timeout: float) -> bool:
+    """Annule une tâche et attend au plus timeout secondes.
+
+    Retourne False si la tâche refuse de s'arrêter. L'appelant ne doit alors
+    pas fermer les ressources utilisées par cette tâche.
+    """
+    if task.done():
+        try:
+            task.result()
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            logger.exception("La tâche de fond s'est terminée avec une erreur")
+        return True
+
+    task.cancel()
+    try:
+        _, pending = await asyncio.wait({task}, timeout=timeout)
+    except asyncio.CancelledError:
+        # L'arrêt de l'application a été interrompu par l'appelant.
+        raise
+
+    if pending:
+        logger.critical(
+            "La tâche de fond n'a pas répondu à l'annulation après %.1fs; "
+            "les ressources qu'elle utilise doivent rester ouvertes.",
+            timeout,
+        )
+        return False
+
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        logger.exception("La tâche de fond s'est terminée avec une erreur")
+    return True
+
+
+async def _shielded_http_close(client: httpx.AsyncClient) -> None:
+    """Attend la fermeture du client même si le contexte appelant est annulé."""
+    close_task = asyncio.create_task(client.aclose(), name="pitchside-http-client-close")
+    try:
+        await asyncio.shield(close_task)
+    except asyncio.CancelledError:
+        await asyncio.shield(close_task)
+        raise
+
+
+def _log_cleanup_task_result(task: asyncio.Task[Any]) -> None:
+    if task.cancelled():
+        logger.warning("Tâche de nettoyage différé annulée; vérifier que la fermeture a été reprise.")
+        return
+    error = task.exception()
+    if error is not None:
+        logger.error("Échec du nettoyage différé", exc_info=(type(error), error, error.__traceback__))
+
+
+def _log_purge_task_result(task: asyncio.Task[Any], app: FastAPI) -> None:
+    if task.cancelled():
+        if getattr(app.state, "shutting_down", False):
+            logger.info("purge_loop annulée pendant l'arrêt normal")
+        else:
+            logger.error("purge_loop annulée prématurément")
+        return
+    error = task.exception()
+    if error is not None:
+        logger.error("purge_loop s'est arrêtée avec une exception", exc_info=(type(error), error, error.__traceback__))
+    elif not getattr(app.state, "shutting_down", False):
+        logger.error("purge_loop s'est terminée prématurément sans exception")
+
+
+async def _close_resources_after_task(
+    task: asyncio.Task[Any], resources: AsyncExitStack, app: FastAPI | None = None
+) -> None:
+    """Ne ferme jamais les dépendances tant que le worker peut les utiliser."""
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        if not task.done():
+            loop = asyncio.get_running_loop()
+            def retry(_completed: asyncio.Task[Any]) -> None:
+                followup = loop.create_task(
+                    _close_resources_after_task(_completed, resources, app),
+                    name="pitchside-deferred-cleanup-retry",
+                )
+                followup.add_done_callback(_log_cleanup_task_result)
+            task.add_done_callback(retry)
+            raise
+    except Exception:
+        logger.exception("Worker terminé en erreur avant le nettoyage différé")
+    if task.done():
+        await resources.aclose()
+        if app is not None:
+            app.state.unclosed_resources = None
+            app.state.deferred_cleanup_task = None
+        logger.info("Ressources différées fermées après la fin du worker")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Initialise et ferme les ressources dans l'ordre inverse de création."""
+    if not API_KEY and APP_ENV not in {"test", "development"}:
+        raise RuntimeError("La variable API_FOOTBALL_KEY est absente.")
+
+    resources = AsyncExitStack()
+    await resources.__aenter__()
+    # Garde l'AsyncExitStack vivant si un worker ne s'arrête pas immédiatement.
+    # deferred_cleanup_task le ferme après la fin réelle du worker.
+    app.state.unclosed_resources = None
+    app.state.deferred_cleanup_task = None
+    app.state.shutting_down = False
+    app.state.metrics = Metrics()
+
+    try:
+        http_client = httpx.AsyncClient(
+            base_url=API_BASE_URL,
+            headers={"x-apisports-key": API_KEY} if API_KEY else {},
+            timeout=httpx.Timeout(REQUEST_TIMEOUT),
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+        resources.push_async_callback(_shielded_http_close, http_client)
+
+        cache = TTLCache()
+        limiter = APIRequestLimiter(API_MIN_INTERVAL)
+        app.state.http_client = http_client
+        app.state.cache = cache
+        app.state.api = APIFootballClient(http_client, limiter)
+
+        purge_task = asyncio.create_task(
+            purge_loop(cache, CACHE_PURGE_INTERVAL),
+            name="pitchside-cache-purge",
+        )
+        app.state.purge_task = purge_task
+        purge_task.add_done_callback(lambda completed: _log_purge_task_result(completed, app))
+
+        yield
+    finally:
+        app.state.shutting_down = True
+        task = getattr(app.state, "purge_task", None)
+        if task is None:
+            await resources.aclose()
+        else:
+            try:
+                stopped = await stop_background_task(task, BACKGROUND_STOP_TIMEOUT)
+            except asyncio.CancelledError:
+                cleanup = asyncio.create_task(_close_resources_after_task(task, resources, app), name="pitchside-deferred-resource-cleanup")
+                cleanup.add_done_callback(_log_cleanup_task_result)
+                app.state.deferred_cleanup_task = cleanup
+                app.state.unclosed_resources = resources
+                raise
+            if stopped:
+                await resources.aclose()
+            else:
+                cleanup = asyncio.create_task(_close_resources_after_task(task, resources, app), name="pitchside-deferred-resource-cleanup")
+                cleanup.add_done_callback(_log_cleanup_task_result)
+                app.state.deferred_cleanup_task = cleanup
+                app.state.unclosed_resources = resources
+                logger.critical("Nettoyage différé programmé; ressources maintenues ouvertes jusqu'à la fin du worker.")
+
+
+app = FastAPI(
+    title="Pitchside API",
+    description="API football pour le site Pitchside — données fournies par API-Football.",
+    version="1.2.0",
+    lifespan=lifespan,
+)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
     allow_methods=["GET"],
     allow_headers=["*"],
 )
 
-API_KEY = "b4024afc48f247e49a641358c9fdc42c"
-BASE_URL = "https://api.football-data.org/v4"
 
-CACHE_SCORES = {"timestamp": 0, "data": []}
-CACHE_STANDINGS = {}
+@app.middleware("http")
+async def request_logging(request: Request, call_next):
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception("Unhandled request error method=%s path=%s", request.method, request.url.path)
+        raise
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    logger.info(
+        "request method=%s path=%s status=%s duration_ms=%.1f",
+        request.method, request.url.path, response.status_code, elapsed_ms,
+    )
+    return response
 
-class MatchScore(BaseModel):
-    id: int
-    competition: str
-    home_team: str
-    away_team: str
-    home_score: int | None
-    away_score: int | None
-    status: str
 
-class StandingRow(BaseModel):
-    position: int
-    team: str
-    played: int
-    won: int
-    draw: int
-    lost: int
-    goal_diff: int
-    points: int
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
-def traduire_statut(status: str, lang: str) -> str:
-    traductions = {
-        "IN_PLAY": {"fr": "En direct", "en": "Live", "ar": "مباشر"},
-        "PAUSED": {"fr": "Mi-temps", "en": "HT", "ar": "استراحة"},
-        "FINISHED": {"fr": "Terminé", "en": "FT", "ar": "انتهت"},
-        "SCHEDULED": {"fr": "À venir", "en": "Upcoming", "ar": "لم تبدأ"},
-        "TIMED": {"fr": "À venir", "en": "Upcoming", "ar": "لم تبدأ"},
-    }
-    return traductions.get(status, {}).get(lang, status)
+
+@app.get("/")
+async def root():
+    return {"name": "Pitchside API", "status": "ok", "docs": "/docs"}
+
 
 @app.get("/health")
-def health():
-    return {"status": "ok"}
-
-@app.get("/api/scores", response_model=list[MatchScore])
-async def get_scores(lang: str = "fr"):
-    maintenant = time.time()
-    if not CACHE_SCORES["data"] or (maintenant - CACHE_SCORES["timestamp"] > 120):
-        headers = {"X-Auth-Token": API_KEY}
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            debut = (date.today() - timedelta(days=3)).isoformat()
-        fin = (date.today() + timedelta(days=4)).isoformat()
-        headers = {"X-Auth-Token": API_KEY}
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            r = await client.get(
-                f"{BASE_URL}/matches",
-                headers=headers,
-                params={"dateFrom": debut, "dateTo": fin},
-            )
-            r.raise_for_status()
-            CACHE_SCORES["data"] = r.json().get("matches", [])
-            CACHE_SCORES["timestamp"] = maintenant
+async def health(request: Request):
+    cache = getattr(request.app.state, "cache", None)
+    return {
+        "status": "ok",
+        "provider": "API-Football",
+        "cache_entries": await cache.size() if cache else 0,
+    }
 
 
-    resultat = []
-    for m in CACHE_SCORES["data"]:
-        score = m.get("score", {}).get("fullTime", {})
-        resultat.append(
-            MatchScore(
-                id=m["id"],
-                competition=m["competition"]["name"],
-                home_team=m["homeTeam"].get("shortName") or m["homeTeam"]["name"],
-                away_team=m["awayTeam"].get("shortName") or m["awayTeam"]["name"],
-                home_score=score.get("home"),
-                away_score=score.get("away"),
-                status=traduire_statut(m.get("status", "TIMED"), lang),
-            )
-        )
-    return resultat
+@app.get("/metrics")
+async def metrics(request: Request):
+    """Métriques applicatives simples; endpoint à restreindre si exposé publiquement."""
+    data = await request.app.state.metrics.snapshot()
+    data["cache_entries"] = await request.app.state.cache.size()
+    data["uptime_seconds"] = round(
+        time.monotonic() - request.app.state.process_started_monotonic, 1
+    ) if hasattr(request.app.state, "process_started_monotonic") else None
+    return data
 
-# Codes ligues : PL (Premier League), FL1 (Ligue 1), PD (La Liga), SA (Serie A), BL1 (Bundesliga), CL (Champions League)
-@app.get("/api/standings/{league_code}", response_model=list[StandingRow])
-async def get_standings(league_code: str = "PL"):
-    maintenant = time.time()
-    code = league_code.upper()
-    if code not in CACHE_STANDINGS or (maintenant - CACHE_STANDINGS[code]["timestamp"] > 1800):
-        headers = {"X-Auth-Token": API_KEY}
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            r = await client.get(f"{BASE_URL}/competitions/{code}/standings", headers=headers)
-            r.raise_for_status()
-            tables = r.json().get("standings", [])
-            CACHE_STANDINGS[code] = {
-                "timestamp": maintenant,
-                "data": tables[0]["table"] if tables else [],
-            }
 
+@app.get("/api/competitions")
+async def competitions():
     return [
-        StandingRow(
-            position=row["position"],
-            team=row["team"].get("shortName") or row["team"]["name"],
-            played=row["playedGames"],
-            won=row["won"],
-            draw=row["draw"],
-            lost=row["lost"],
-            goal_diff=row["goalDifference"],
-            points=row["points"],
-        )
-        for row in CACHE_STANDINGS[code]["data"]
+        {"code": code, **details}
+        for code, details in COMPETITIONS.items()
     ]
+
+
+STATUS_LABELS = {
+    "fr": {"TBD":"À déterminer", "NS":"À venir", "1H":"1re mi-temps", "HT":"Mi-temps", "2H":"2e mi-temps", "ET":"Prolongations", "BT":"Pause prolongations", "P":"Tirs au but", "FT":"Terminé", "AET":"Terminé après prolongations", "PEN":"Terminé aux tirs au but", "PST":"Reporté", "CANC":"Annulé", "ABD":"Interrompu", "SUSP":"Suspendu", "INT":"Interrompu"},
+    "en": {"TBD":"To be determined", "NS":"Not started", "1H":"First half", "HT":"Half-time", "2H":"Second half", "ET":"Extra time", "BT":"Extra-time break", "P":"Penalty shootout", "FT":"Full-time", "AET":"After extra time", "PEN":"After penalties", "PST":"Postponed", "CANC":"Cancelled", "ABD":"Abandoned", "SUSP":"Suspended", "INT":"Interrupted"},
+    "ar": {"TBD":"يُحدد لاحقاً", "NS":"لم تبدأ", "1H":"الشوط الأول", "HT":"استراحة", "2H":"الشوط الثاني", "ET":"وقت إضافي", "BT":"استراحة الوقت الإضافي", "P":"ركلات الترجيح", "FT":"انتهت", "AET":"انتهت بعد الوقت الإضافي", "PEN":"انتهت بركلات الترجيح", "PST":"تأجلت", "CANC":"أُلغيت", "ABD":"توقفت", "SUSP":"معلقة", "INT":"توقفت مؤقتاً"},
+}
+
+def localized_status_label(status: str, lang: str) -> str:
+    return STATUS_LABELS.get(lang, STATUS_LABELS["fr"]).get(status, status)
+
+
+def normalize_fixture(item: dict[str, Any], lang: str = "fr") -> dict[str, Any]:
+    fixture = item.get("fixture") or {}
+    league = item.get("league") or {}
+    teams = item.get("teams") or {}
+    goals = item.get("goals") or {}
+    status = fixture.get("status") or {}
+    return {
+        "id": fixture.get("id"),
+        "date": fixture.get("date"),
+        "timestamp": fixture.get("timestamp"),
+        "competition": league.get("name"),
+        "competition_code": None,
+        "league_id": league.get("id"),
+        "country": league.get("country"),
+        "round": league.get("round"),
+        "home_team": (teams.get("home") or {}).get("name"),
+        "away_team": (teams.get("away") or {}).get("name"),
+        "home_logo": (teams.get("home") or {}).get("logo"),
+        "away_logo": (teams.get("away") or {}).get("logo"),
+        "home_score": goals.get("home"),
+        "away_score": goals.get("away"),
+        "status": status.get("short", "NS"),
+        "status_label": localized_status_label(status.get("short", "NS"), lang),
+        "status_long": status.get("long"),
+        "elapsed": status.get("elapsed"),
+        "venue": (fixture.get("venue") or {}).get("name"),
+    }
+
+
+def competition_code_for_league(league_id: int | None) -> str | None:
+    return next((code for code, item in COMPETITIONS.items() if item["id"] == league_id), None)
+
+
+@app.get("/api/scores")
+async def scores(
+    request: Request,
+    response: Response,
+    lang: str = Query("fr", pattern="^(fr|en|ar)$"),
+    date_from: date | None = Query(None, alias="from"),
+    date_to: date | None = Query(None, alias="to"),
+    live: bool = Query(False),
+    league: int | None = Query(None, ge=1),
+):
+    """Scores et rencontres; compatible avec /api/scores?lang=fr."""
+    today = date.today()
+    start = date_from or today
+    end = date_to or start
+    if end < start:
+        raise HTTPException(status_code=400, detail="La date 'to' doit être postérieure ou égale à 'from'.")
+    if (end - start).days > 7:
+        raise HTTPException(status_code=400, detail="La période demandée ne peut pas dépasser 7 jours.")
+
+    params: dict[str, Any] = {}
+    if live:
+        params["live"] = "all"
+        cache_key = "fixtures:live:all"
+    else:
+        params.update({"from": start.isoformat(), "to": end.isoformat(), "timezone": "Africa/Casablanca"})
+        if league:
+            params["league"] = league
+        cache_key = f"fixtures:{start}:{end}:{league or 'all'}"
+
+    payload, is_stale = await cached_api_call(
+        request, cache_key, FIXTURES_TTL, "/fixtures", params
+    )
+    rows = []
+    for item in payload.get("response", []):
+        row = normalize_fixture(item, lang)
+        row["competition_code"] = competition_code_for_league(row["league_id"])
+        rows.append(row)
+    rows.sort(key=lambda row: row.get("timestamp") or 0)
+    response.headers["X-Pitchside-Cache"] = "stale" if is_stale else "fresh-or-hit"
+    return rows
+
+
+@app.get("/api/standings/{comp}")
+async def standings(
+    request: Request,
+    response: Response,
+    comp: str,
+    season: int = Query(default=date.today().year, ge=2000, le=2100),
+):
+    code = comp.upper()
+    competition = COMPETITIONS.get(code)
+    if competition is None:
+        raise HTTPException(status_code=404, detail="Compétition inconnue.")
+    cache_key = f"standings:{code}:{season}"
+    payload, is_stale = await cached_api_call(
+        request,
+        cache_key,
+        STANDINGS_TTL,
+        "/standings",
+        {"league": competition["id"], "season": season},
+    )
+    response.headers["X-Pitchside-Cache"] = "stale" if is_stale else "fresh-or-hit"
+    provider_response = payload.get("response", [])
+    if not provider_response:
+        return []
+    league_data = provider_response[0].get("league") or {}
+    tables = league_data.get("standings") or []
+    rows = []
+    for table in tables:
+        for item in table:
+            team = item.get("team") or {}
+            all_stats = item.get("all") or {}
+            goals = all_stats.get("goals") or {}
+            rows.append({
+                "position": item.get("rank"),
+                "team": team.get("name"),
+                "team_logo": team.get("logo"),
+                "played": all_stats.get("played"),
+                "won": all_stats.get("win"),
+                "draw": all_stats.get("draw"),
+                "lost": all_stats.get("lose"),
+                "goals_for": goals.get("for"),
+                "goals_against": goals.get("against"),
+                "goal_diff": item.get("goalsDiff"),
+                "points": item.get("points"),
+                "form": item.get("form"),
+                "description": item.get("description"),
+            })
+    return rows
+
+
+@app.get("/api/fixtures/{fixture_id}")
+async def fixture_detail(request: Request, response: Response, fixture_id: int, lang: str = Query("fr", pattern="^(fr|en|ar)$")):
+    if fixture_id <= 0:
+        raise HTTPException(status_code=400, detail="Identifiant de match invalide.")
+    payload, is_stale = await cached_api_call(
+        request, f"fixtures:id:{fixture_id}", FIXTURES_TTL, "/fixtures", {"id": fixture_id}
+    )
+    response.headers["X-Pitchside-Cache"] = "stale" if is_stale else "fresh-or-hit"
+    provider_response = payload.get("response", [])
+    if not provider_response:
+        raise HTTPException(status_code=404, detail="Match introuvable.")
+    return normalize_fixture(provider_response[0], lang)
+
+
+@app.get("/api/provider/status")
+async def provider_status(request: Request):
+    """Diagnostic léger; ne révèle jamais la clé API."""
+    return {
+        "provider": "API-Football",
+        "configured": bool(API_KEY),
+        "base_url": API_BASE_URL,
+        "cache_entries": await request.app.state.cache.size(),
+    }
+
+
+# L'horloge de démarrage est initialisée à l'import pour les métriques de processus.
+app.state.process_started_monotonic = time.monotonic()
