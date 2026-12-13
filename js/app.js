@@ -1026,12 +1026,12 @@ async function loadStanding(code) {
   await acquireStandingsSlot();
 
   try {
-    const payload = await apiGet(
-      API_CONFIG.endpoints.standings.replace(
-        "{comp}",
-        encodeURIComponent(code),
-      ),
-    );
+    const standingsUrl = API_CONFIG.endpoints.standings.replace(
+  "{comp}",
+  encodeURIComponent(code),
+);
+
+const payload = await apiGet(`${standingsUrl}?season=2024`);
 
     if (state.standingsGenerations.get(code) !== generation) return;
 
