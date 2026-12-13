@@ -12,7 +12,6 @@ const API_CONFIG = {
   useDemo: false,
   baseUrl: "https://football-website-production.up.railway.app",
   timeoutMs: 10000,
-  fallbackToDemo: true,
   endpoints: {
     fixtures: "/api/scores?lang={lang}",
     standings: "/api/standings/{comp}",
@@ -380,6 +379,7 @@ const state = {
   lang: "fr",
   data: { news: [], fixtures: [], standings: {} },
   loaded: { news: false, fixtures: false },
+  fixturesError: false,
   standingsLoadedCodes: new Set(),
   standingsLoading: new Set(),
   standingsObserver: null,
@@ -709,9 +709,6 @@ function adaptStandings(payload, code) {
    6. Chargement des ressources simples (news, fixtures)
    -------------------------------------------------------------------------- */
 
-const warned = new Set();
-
-
 async function loadResource(key) {
   // Les actualités sont chargées depuis le fichier articles.json
   if (key === "news") {
@@ -741,31 +738,19 @@ async function loadResource(key) {
     return DEMO_DATA[key];
   }
 
-  try {
-    const payload = await apiGet(
-      endpoint.replace("{lang}", encodeURIComponent(state.lang))
-    );
+  const payload = await apiGet(
+    endpoint.replace("{lang}", encodeURIComponent(state.lang))
+  );
 
-    let adapted;
+  let adapted;
 
-    if (key === "fixtures") {
-      adapted = adaptScores(payload);
-    } else {
-      adapted = payload;
-    }
-
-    warned.delete(key);
-    return adapted;
-  } catch (error) {
-    if (!API_CONFIG.fallbackToDemo) throw error;
-
-    if (!warned.has(key)) {
-      warned.add(key);
-      console.warn(`[${key}] API indisponible (${error.message})`);
-    }
-
-    return DEMO_DATA[key];
+  if (key === "fixtures") {
+    adapted = adaptScores(payload);
+  } else {
+    adapted = payload;
   }
+
+  return adapted;
 }
 
 
@@ -884,15 +869,29 @@ function matchRowMarkup(match) {
     </div>`;
 }
 
+function fixturesErrorMarkup() {
+  return `
+    <p class="fixtures-card__state fixtures-card__state--error">
+      ${esc(t("fixtures.error"))}
+      <button type="button" class="section__link" data-action="retry-fixtures"
+              style="background:none;border:0;cursor:pointer;margin-inline-start:8px">
+        ${esc(t("fixtures.retry"))}
+      </button>
+    </p>`;
+}
+
 function renderFixtures() {
   const root = $("#fixtures");
   if (!root) return;
   const days = state.data.fixtures ?? [];
+  const errorNotice = state.fixturesError ? fixturesErrorMarkup() : "";
   if (!days.length) {
-    root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.empty"))}</p>`;
+    root.innerHTML = state.fixturesError
+      ? errorNotice
+      : `<p class="fixtures-card__state">${esc(t("fixtures.empty"))}</p>`;
     return;
   }
-  root.innerHTML = days.map((day) => `
+  root.innerHTML = errorNotice + days.map((day) => `
     <section class="fixtures-card__day">
       <h3 class="fixtures-card__day-title">${esc(day.label ?? fmtDay(day.date))}</h3>
       ${day.matches.map(matchRowMarkup).join("")}
@@ -1170,20 +1169,14 @@ async function refreshFixtures({ silent = false } = {}) {
     const data = await loadResource("fixtures");
     if (generation !== state.langGeneration) return; // réponse obsolète
     state.data.fixtures = data;
+    state.fixturesError = false;
     renderFixtures();
     renderRibbon();
     state.loaded.fixtures = true;
   } catch (error) {
-    if (!state.loaded.fixtures) {
-      root.innerHTML = `
-        <p class="fixtures-card__state fixtures-card__state--error">
-          ${esc(t("fixtures.error"))}
-          <button type="button" class="section__link" data-action="retry-fixtures"
-                  style="background:none;border:0;cursor:pointer;margin-inline-start:8px">
-            ${esc(t("fixtures.retry"))}
-          </button>
-        </p>`;
-    }
+    if (generation !== state.langGeneration) return;
+    state.fixturesError = true;
+    renderFixtures();
     console.warn("[fixtures]", error);
   }
 }
