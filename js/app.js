@@ -16,8 +16,10 @@ const API_CONFIG = {
     standings: "/api/standings/{comp}",
     news: null,
   },
+  /** [A] Grands championnats d'abord (ordre visuel = ordre de chargement). */
   standingsLeagues: [
-    "PL", "CH", "PD", "SD", "SA", "SB", "BL1", "BL2", "FL1", "FL2", "BOT", "CL",
+    "BOT", "PL", "PD", "SA", "BL1", "FL1", "CL",
+    "CH", "SD", "SB", "BL2", "FL2",
   ],
   pollMs: {
     fixtures: 30000,
@@ -26,6 +28,9 @@ const API_CONFIG = {
   },
   /** [F] Limite de requêtes standings simultanées. */
   standingsConcurrency: 3,
+  /** [B] Reprise contrôlée des classements après échec (backoff exponentiel). */
+  standingsRetryBaseMs: 5000,
+  standingsRetryMaxMs: 60000,
 };
 
 /* --------------------------------------------------------------------------
@@ -62,6 +67,7 @@ const I18N = {
     "fixtures.error": "Impossible de charger les rencontres.",
     "fixtures.retry": "Réessayer",
     "standings.empty": "Classement indisponible.",
+    "standings.season": "Saison",
     "table.pos": "Pos", "table.team": "Équipe",
     "table.pl": "J", "table.w": "G", "table.d": "N", "table.l": "P",
     "table.gf": "BP", "table.ga": "BC", "table.gd": "Diff", "table.pts": "Pts",
@@ -103,6 +109,7 @@ const I18N = {
     "fixtures.error": "Could not load fixtures.",
     "fixtures.retry": "Try again",
     "standings.empty": "Standings unavailable.",
+    "standings.season": "Season",
     "table.pos": "Pos", "table.team": "Team",
     "table.pl": "P", "table.w": "W", "table.d": "D", "table.l": "L",
     "table.gf": "GF", "table.ga": "GA", "table.gd": "GD", "table.pts": "Pts",
@@ -142,6 +149,7 @@ const I18N = {
     "fixtures.error": "تعذّر تحميل المباريات.",
     "fixtures.retry": "إعادة المحاولة",
     "standings.empty": "الترتيب غير متاح.",
+    "standings.season": "الموسم",
     "table.pos": "المركز", "table.team": "الفريق",
     "table.pl": "لعب", "table.w": "فاز", "table.d": "تعادل", "table.l": "خسر",
     "table.gf": "له", "table.ga": "عليه", "table.gd": "الفارق", "table.pts": "النقاط",
@@ -177,6 +185,10 @@ const state = {
   standingsGenerations: new Map(),
   /** [3] Compteur global pour la concurrence limitée. */
   standingsSemaphore: { active: 0, queue: [] },
+  /** [B] Échecs par ligue + reprise contrôlée quand la carte redevient visible. */
+  standingsFailures: new Map(),
+  standingsRetryTimers: new Map(),
+  standingsVisible: new Set(),
   /** [Changement de langue] Compteur pour ignorer les réponses obsolètes. */
   langGeneration: 0,
 };
@@ -619,9 +631,9 @@ function statusMarkup(match) {
   const liveBadge = (text) => `<span class="badge-live">${esc(text)}</span>`;
   switch (match.status) {
     case "live":
-      return liveBadge(
-        match.minute != null ? `${t("status.live")} ${match.minute}'` : t("status.live"),
-      );
+      if (match.minute == null) return liveBadge(t("status.live"));
+      // [RTL] La minute reste isolée en LTR au milieu du libellé traduit.
+      return `<span class="badge-live">${esc(t("status.live"))} <bdi dir="ltr">${esc(match.minute)}'</bdi></span>`;
     case "ht": return liveBadge(t("status.ht"));
     case "ft": return esc(t("status.ft"));
     case "postponed": return esc(t("status.postponed"));
@@ -687,20 +699,36 @@ function renderFixtures() {
 }
 
 function renderRibbon() {
+  const ribbon = $("#scores-ribbon");
   const list = $("#scores-ribbon-list");
-  if (!list) return;
-  const live = (state.data.fixtures ?? [])
-    .flatMap((day) => day.matches)
-    .filter((m) => (m.status === "live" || m.status === "ht") && m.score);
+  if (!ribbon || !list) return;
+
+  // [A] Uniquement les matchs réellement en cours, et jamais de données
+  // figées après un échec API (state.fixturesError).
+  const live = state.fixturesError
+    ? []
+    : (state.data.fixtures ?? [])
+        .flatMap((day) => day.matches)
+        .filter((m) => (m.status === "live" || m.status === "ht") && m.score);
+
+  if (!live.length) {
+    list.innerHTML = "";
+    ribbon.hidden = true;
+    return;
+  }
+
   list.innerHTML = live.map((m) => `
     <li class="score-pill">
       <span class="score-pill__team">${esc(m.home.short)}</span>
       <span class="score-pill__score">${esc(m.score.home)} - ${esc(m.score.away)}</span>
       <span class="score-pill__team">${esc(m.away.short)}</span>
-      <span class="score-pill__status">${esc(
-        m.minute != null ? `${m.minute}'` : t("status.live"),
-      )}</span>
+      <span class="score-pill__status">${
+        m.minute != null
+          ? `<bdi dir="ltr">${esc(m.minute)}'</bdi>`
+          : esc(t("status.live"))
+      }</span>
     </li>`).join("");
+  ribbon.hidden = false;
 }
 
 /* --------------------------------------------------------------------------
@@ -719,9 +747,9 @@ function standingsMarkupContent(competition) {
     <div class="standings-card__head">
       <span class="standings-card__crest" aria-hidden="true"></span>
       <h3 class="standings-card__title">${esc(loc(competition.name))}</h3>
-<span class="standings-card__season">
-  Saison ${esc(competition.season ?? 2024)}
-</span>
+      <span class="standings-card__season">
+        ${esc(t("standings.season"))} <bdi dir="ltr">${esc(competition.season ?? 2024)}</bdi>
+      </span>
     </div>`;
 
   if (!competition.rows?.length) {
@@ -771,6 +799,10 @@ function renderStandings() {
   const root = $("#standings-layout");
   if (!root) return;
 
+  // [B] Repart d'une base propre : plus de timers ni de visibilité périmés.
+  clearAllStandingsRetries();
+  state.standingsVisible.clear();
+
   root.innerHTML = API_CONFIG.standingsLeagues.map((code) => {
     const sectionId = `standings-${code}`;
     const data = state.data.standings[code];
@@ -809,7 +841,61 @@ function renderStandingCard(code) {
    10. Chargement progressif des classements
    -------------------------------------------------------------------------- */
 
-/** [A] IntersectionObserver déclenche le chargement à l'approche de l'écran. */
+/** [B] Nettoie la reprise programmée d'une ligue. */
+function clearStandingsRetry(code) {
+  const timer = state.standingsRetryTimers.get(code);
+  if (timer) clearTimeout(timer);
+  state.standingsRetryTimers.delete(code);
+}
+
+function clearAllStandingsRetries() {
+  for (const timer of state.standingsRetryTimers.values()) clearTimeout(timer);
+  state.standingsRetryTimers.clear();
+}
+
+/** [B] Backoff exponentiel borné entre la base et le plafond configurés. */
+function standingsRetryDelay(attempts) {
+  const delay = API_CONFIG.standingsRetryBaseMs * 2 ** Math.max(0, attempts - 1);
+  return Math.min(delay, API_CONFIG.standingsRetryMaxMs);
+}
+
+/** [B] Mémorise un échec et renvoie le délai avant la prochaine tentative. */
+function recordStandingsFailure(code) {
+  const previous = state.standingsFailures.get(code);
+  const attempts = (previous?.attempts ?? 0) + 1;
+  const delay = standingsRetryDelay(attempts);
+  state.standingsFailures.set(code, { attempts, nextAt: Date.now() + delay });
+  return delay;
+}
+
+function scheduleStandingsRetry(code, delay) {
+  clearStandingsRetry(code);
+  const timer = setTimeout(() => {
+    state.standingsRetryTimers.delete(code);
+    // Ne retente que si la carte est toujours visible et toujours en attente.
+    if (!state.standingsVisible.has(code)) return;
+    const section = document.getElementById(`standings-${code}`);
+    if (!section || section.dataset.standingsCode !== code) return;
+    attemptStandingsLoad(code);
+  }, Math.max(delay, 0));
+  state.standingsRetryTimers.set(code, timer);
+}
+
+/** [B] Charge une ligue visible en respectant le backoff après échec. */
+function attemptStandingsLoad(code) {
+  if (state.standingsLoadedCodes.has(code)) return;
+  if (state.standingsLoading.has(code)) return;
+  const failure = state.standingsFailures.get(code);
+  const wait = failure ? failure.nextAt - Date.now() : 0;
+  if (wait > 0) {
+    scheduleStandingsRetry(code, wait);
+    return;
+  }
+  clearStandingsRetry(code);
+  loadStanding(code).catch(() => {});
+}
+
+/** [A][B] Observer resserré sur le viewport réel + reprise des cartes en échec. */
 function observeStandingsSection() {
   if (!("IntersectionObserver" in window)) {
     // Fallback : charge tout si pas d'observer (navigateurs très anciens).
@@ -818,13 +904,20 @@ function observeStandingsSection() {
   }
   const observer = new IntersectionObserver((entries, obs) => {
     for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
       const code = entry.target.dataset.standingsCode;
-      if (!code) continue;
-      obs.unobserve(entry.target);
-      loadStanding(code).catch(() => {});
+      if (!code || state.standingsLoadedCodes.has(code)) {
+        obs.unobserve(entry.target);
+        continue;
+      }
+      if (entry.isIntersecting) {
+        state.standingsVisible.add(code);
+        attemptStandingsLoad(code);
+      } else {
+        state.standingsVisible.delete(code);
+        clearStandingsRetry(code);
+      }
     }
-  }, { rootMargin: "200px 0px" });
+  }, { rootMargin: "0px" });
   document.querySelectorAll("[data-standings-code]").forEach((el) => observer.observe(el));
   state.standingsObserver = observer;
 }
@@ -885,31 +978,22 @@ const payload = await apiGet(`${standingsUrl}?season=2024`);
     if (adapted.rows.length > 0) {
       state.data.standings[code] = adapted;
       state.standingsLoadedCodes.add(code);
+      state.standingsFailures.delete(code);
+      clearStandingsRetry(code);
     } else {
-      console.warn(`[standings:${code}] Aucun classement réel disponible.`);
-      if (state.data.standings[code]) {
-        state.data.standings[code] = {
-          ...state.data.standings[code],
-          season: adapted.season,
-          rows: [],
-        };
-      } else {
-        state.data.standings[code] = adapted;
-      }
+      // [B] Réponse vide = échec : on n'enregistre pas un faux classement.
+      console.warn(`[standings:${code}] Réponse vide, reprise programmée.`);
+      const delay = recordStandingsFailure(code);
+      if (state.standingsVisible.has(code)) scheduleStandingsRetry(code, delay);
     }
   } catch (error) {
     if (state.standingsGenerations.get(code) !== generation) return;
 
     console.error(`[standings:${code}] Erreur API :`, error);
 
-    if (!state.data.standings[code]) {
-      state.data.standings[code] = {
-        id: code,
-        name: LEAGUE_NAMES[code] ?? { fr: code, en: code, ar: code },
-        season: 2024,
-        rows: [],
-      };
-    }
+    // [B] Échec réel : « Classement indisponible » + reprise si la carte est visible.
+    const delay = recordStandingsFailure(code);
+    if (state.standingsVisible.has(code)) scheduleStandingsRetry(code, delay);
   } finally {
     releaseStandingsSlot();
     state.standingsLoading.delete(code);
@@ -960,6 +1044,7 @@ async function refreshFixtures({ silent = false } = {}) {
     if (generation !== state.langGeneration) return;
     state.fixturesError = true;
     renderFixtures();
+    renderRibbon(); // [A] Masque immédiatement les pastilles LIVE obsolètes.
     console.warn("[fixtures]", error);
   }
 }

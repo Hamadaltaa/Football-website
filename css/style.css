@@ -512,6 +512,11 @@ main {
   color: var(--ink);
 }
 
+/* Masquage complet du bandeau quand aucun match n'est réellement en cours. */
+.scores-ribbon[hidden] {
+  display: none;
+}
+
 .scores-ribbon__inner {
   min-height: 55px;
   display: flex;
@@ -948,10 +953,20 @@ main {
 }
 
 .standings-card__title {
+  min-width: 0;
   color: #fff;
   font-family: var(--font-display);
   font-size: var(--fs-lg);
   font-weight: 800;
+}
+
+.standings-card__season {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--ink-3);
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
 }
 
 .table {
@@ -1236,8 +1251,13 @@ main {
     padding-inline: 5px;
   }
 
+  /* [B] Statut toujours visible : deuxième ligne pleine largeur, sans débordement. */
   .match-row__status {
-    display: none;
+    grid-column: 1 / -1;
+    margin-top: 2px;
+    padding-inline: 2px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 
   .match-row__team {
@@ -1403,6 +1423,13 @@ html[dir="rtl"] .match-row__score,
 html[dir="rtl"] .match-row__info,
 html[dir="rtl"] .score-pill__score {
   direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Noms latins isolés dans le sens RTL, sans forcer les noms arabes en LTR. */
+html[dir="rtl"] .match-row__team,
+html[dir="rtl"] .cell-team__name,
+html[dir="rtl"] .score-pill__team {
   unicode-bidi: isolate;
 }
 
