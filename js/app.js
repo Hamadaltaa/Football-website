@@ -569,11 +569,6 @@ const BADGE_COLORS = [
 const TEAM_STOPWORDS = new Set([
   "le", "la", "les", "l", "de", "du", "des", "the",
   "fc", "cf", "ac", "as", "us", "sc", "afc", "cd", "ca",
-  "sv", "vfl", "vfb", "ss", "ssc
-
-const TEAM_STOPWORDS = new Set([
-  "le", "la", "les", "l", "de", "du", "des", "the",
-  "fc", "cf", "ac", "as", "us", "sc", "afc", "cd", "ca",
   "sv", "vfl", "vfb", "ss", "ssc", "ud", "rc", "rcd", "club",
 ]);
 
