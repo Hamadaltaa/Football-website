@@ -566,10 +566,6 @@ const BADGE_COLORS = [
   "#241f20", "#0a7d33", "#8b1e3f", "#1b3ef0", "#a35b00",
 ];
 
-const TEAM_STOPWORDS = new Set([
-  "le", "la", "les", "l", "de", "du", "des", "the",
-  "fc", "cf", "ac", "as", "us", "sc", "afc", "cd", "ca",
-  "sv", "vfl", "vfb", "ss", "ssc
 
 const TEAM_STOPWORDS = new Set([
   "le", "la", "les", "l", "de", "du", "des", "the",
@@ -668,14 +664,17 @@ const LEAGUE_NAMES = {
 };
 
 /** [E] Calcul de gd fiable : API ou fallback gf - ga. */
+
 function adaptStandings(payload, code) {
-  const rawRows = Array.isArray(payload) ? payload : payload?.standings ?? [];
+  const rawRows = Array.isArray(payload)
+    ? payload
+    : payload?.standings ?? [];
+
   const rows = rawRows
     .map((row) => {
       const name = String(row.team ?? row.name ?? "").trim();
       const gf = toNumber(row.goals_for) ?? toNumber(row.gf) ?? 0;
       const ga = toNumber(row.goals_against) ?? toNumber(row.ga) ?? 0;
-      // [E] gd fourni par API ou calculé
       const apiGd = toNumber(row.goal_diff) ?? toNumber(row.gd);
       const gd = apiGd !== null ? apiGd : gf - ga;
 
@@ -699,10 +698,12 @@ function adaptStandings(payload, code) {
   return {
     id: code,
     name: LEAGUE_NAMES[code] ?? { fr: code, en: code, ar: code },
+    season: payload?.season ?? 2024,
     rows,
     isDemo: false,
   };
 }
+
 
 /* --------------------------------------------------------------------------
    6. Chargement des ressources simples (news, fixtures)
@@ -870,6 +871,9 @@ function standingsMarkupContent(competition) {
     <div class="standings-card__head">
       <span class="standings-card__crest" aria-hidden="true"></span>
       <h3 class="standings-card__title">${esc(loc(competition.name))}</h3>
+<span class="standings-card__season">
+  Saison ${esc(competition.season ?? 2024)}
+</span>
       ${competition.isDemo
         ? `<span class="standings-card__badge standings-card__badge--demo">${esc(t("standings.demoBadge"))}</span>`
         : ""}
@@ -1002,6 +1006,7 @@ function releaseStandingsSlot() {
 }
 
 /** [C][F] Charge un classement avec gestion de génération et validation. */
+
 async function loadStanding(code) {
   if (!API_CONFIG.standingsLeagues.includes(code)) return;
   if (state.standingsLoadedCodes.has(code)) return;
@@ -1013,44 +1018,54 @@ async function loadStanding(code) {
   renderStandingCard(code);
 
   if (API_CONFIG.useDemo || !API_CONFIG.endpoints.standings) {
-    await new Promise((r) => setTimeout(r, 120));
-    if (state.standingsGenerations.get(code) !== generation) return;
-    state.data.standings[code] = demoStandingFor(code);
-    state.standingsLoadedCodes.add(code);
     state.standingsLoading.delete(code);
     renderStandingCard(code);
     return;
   }
 
   await acquireStandingsSlot();
+
   try {
     const payload = await apiGet(
-      API_CONFIG.endpoints.standings.replace("{comp}", encodeURIComponent(code)),
+      API_CONFIG.endpoints.standings.replace(
+        "{comp}",
+        encodeURIComponent(code),
+      ),
     );
 
     if (state.standingsGenerations.get(code) !== generation) return;
 
     const adapted = adaptStandings(payload, code);
-    // [F] Ne jamais remplacer un classement valide par une réponse vide.
+
     if (adapted.rows.length > 0) {
       state.data.standings[code] = adapted;
       state.standingsLoadedCodes.add(code);
-    } else if (!state.data.standings[code]) {
-      // Premier chargement vide : repli démo.
-      if (API_CONFIG.fallbackToDemo) {
-        state.data.standings[code] = demoStandingFor(code);
-        state.standingsLoadedCodes.add(code);
-        console.warn(`[standings:${code}] réponse vide — repli démo.`);
+    } else {
+      console.warn(`[standings:${code}] Aucun classement réel disponible.`);
+      if (state.data.standings[code]) {
+        state.data.standings[code] = {
+          ...state.data.standings[code],
+          season: adapted.season,
+          rows: [],
+          isDemo: false,
+        };
+      } else {
+        state.data.standings[code] = adapted;
       }
     }
   } catch (error) {
     if (state.standingsGenerations.get(code) !== generation) return;
-    if (API_CONFIG.fallbackToDemo && !state.data.standings[code]) {
-      state.data.standings[code] = demoStandingFor(code);
-      state.standingsLoadedCodes.add(code);
-      console.warn(`[standings:${code}] repli démo (${error.message})`);
-    } else {
-      console.error(`[standings:${code}]`, error);
+
+    console.error(`[standings:${code}] Erreur API :`, error);
+
+    if (!state.data.standings[code]) {
+      state.data.standings[code] = {
+        id: code,
+        name: LEAGUE_NAMES[code] ?? { fr: code, en: code, ar: code },
+        season: 2024,
+        rows: [],
+        isDemo: false,
+      };
     }
   } finally {
     releaseStandingsSlot();

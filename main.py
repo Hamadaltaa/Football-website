@@ -569,6 +569,7 @@ async def scores(
     return rows
 
 
+
 @app.get("/api/standings/{comp}")
 async def standings(
     request: Request,
@@ -582,8 +583,9 @@ async def standings(
     if competition is None:
         raise HTTPException(status_code=404, detail="Compétition inconnue.")
 
+    # Le forfait gratuit API-Football permet les saisons 2022 à 2024.
     if season is None:
-        season = datetime.now(CASABLANCA_TZ).year
+        season = 2024
 
     cache_key = f"standings:{code}:{season}"
     payload, is_stale = await cached_api_call(
@@ -594,18 +596,24 @@ async def standings(
         {"league": competition["id"], "season": season},
     )
 
-    response.headers["X-Pitchside-Cache"] = "stale" if is_stale else "fresh-or-hit"
+    response.headers["X-Pitchside-Cache"] = (
+        "stale" if is_stale else "fresh-or-hit"
+    )
+
     provider_response = payload.get("response", [])
     if not provider_response:
-        return []
+        return {"season": season, "standings": []}
+
     league_data = provider_response[0].get("league") or {}
     tables = league_data.get("standings") or []
+
     rows = []
     for table in tables:
         for item in table:
             team = item.get("team") or {}
             all_stats = item.get("all") or {}
             goals = all_stats.get("goals") or {}
+
             rows.append({
                 "position": item.get("rank"),
                 "team": team.get("name"),
@@ -621,7 +629,8 @@ async def standings(
                 "form": item.get("form"),
                 "description": item.get("description"),
             })
-    return rows
+
+    return {"season": season, "standings": rows}
 
 
 @app.get("/api/fixtures/{fixture_id}")
