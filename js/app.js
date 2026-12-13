@@ -9,7 +9,6 @@
 const BRAND = "Pitchside";
 
 const API_CONFIG = {
-  useDemo: false,
   baseUrl: "https://football-website-production.up.railway.app",
   timeoutMs: 10000,
   endpoints: {
@@ -37,7 +36,7 @@ const I18N = {
   fr: {
     "meta.title": "Pitchside — Football : scores, actualités, classements",
     "meta.description":
-      "Scores en direct, actualités et classements de football. Maquette de démonstration.",
+      "Scores en direct, actualités et classements de football.",
     "a11y.skip": "Aller au contenu",
     "brand.tag": "FOOTBALL",
     "actions.langLabel": "Langue",
@@ -72,14 +71,14 @@ const I18N = {
     "table.ga.full": "Buts contre", "table.gd.full": "Différence de buts",
     "table.pts.full": "Points",
     "footer.note":
-      "Maquette de démonstration — données fictives, aucun actif sous licence.",
+      "Pitchside — scores en direct, actualités et classements de football.",
     "footer.about": "À propos", "footer.privacy": "Confidentialité",
     "footer.cookies": "Cookies", "footer.accessibility": "Accessibilité",
     "footer.aria": "Liens de pied de page",
   },
   en: {
     "meta.title": "Pitchside — Football: scores, news, standings",
-    "meta.description": "Live scores, football news and league tables. Demo layout.",
+    "meta.description": "Live scores, football news and league tables.",
     "a11y.skip": "Skip to content", "brand.tag": "FOOTBALL",
     "actions.langLabel": "Language", "actions.subscribe": "Get access",
     "actions.login": "Log in",
@@ -112,14 +111,14 @@ const I18N = {
     "table.l.full": "Lost", "table.gf.full": "Goals for",
     "table.ga.full": "Goals against", "table.gd.full": "Goal difference",
     "table.pts.full": "Points",
-    "footer.note": "Demo layout — fictional data, no licensed assets.",
+    "footer.note": "Pitchside — live scores, football news and league tables.",
     "footer.about": "About", "footer.privacy": "Privacy",
     "footer.cookies": "Cookies", "footer.accessibility": "Accessibility",
     "footer.aria": "Footer links",
   },
   ar: {
     "meta.title": "بيتشسايد — كرة القدم: النتائج والأخبار والترتيب",
-    "meta.description": "نتائج مباشرة وأخبار وترتيب فرق كرة القدم. نموذج تجريبي.",
+    "meta.description": "نتائج مباشرة وأخبار وترتيب فرق كرة القدم.",
     "a11y.skip": "انتقل إلى المحتوى", "brand.tag": "كرة القدم",
     "actions.langLabel": "اللغة", "actions.subscribe": "اشترك",
     "actions.login": "تسجيل الدخول",
@@ -151,221 +150,12 @@ const I18N = {
     "table.d.full": "التعادل", "table.l.full": "الخسارة",
     "table.gf.full": "الأهداف المسجلة", "table.ga.full": "الأهداف المستقبلة",
     "table.gd.full": "فارق الأهداف", "table.pts.full": "النقاط",
-    "footer.note": "نموذج تجريبي — بيانات افتراضية دون أي أصول مرخّصة.",
+    "footer.note": "بيتشسايد — نتائج مباشرة وأخبار وترتيب فرق كرة القدم.",
     "footer.about": "من نحن", "footer.privacy": "الخصوصية",
     "footer.cookies": "ملفات الكوكيز", "footer.accessibility": "إمكانية الوصول",
     "footer.aria": "روابط التذييل",
   },
 };
-
-/* --------------------------------------------------------------------------
-   3. Données de démonstration
-   -------------------------------------------------------------------------- */
-
-const DEMO_DATA = {
-  news: [
-    {
-      id: "n1",
-      kicker: { fr: "Analyse", en: "Analysis", ar: "تحليل" },
-      title: {
-        fr: "Le derby bascule dans les dix dernières minutes",
-        en: "The derby turns inside the final ten minutes",
-        ar: "الديربي يحسم في الدقائق العشر الأخيرة",
-      },
-      summary: {
-        fr: "Menés à la pause, les visiteurs ont renversé la rencontre grâce à deux entrées décisives.",
-        en: "Trailing at the break, the visitors turned the game around thanks to two decisive substitutions.",
-        ar: "كانوا متأخرين في الشوط الأول، لكن التبديلات الحاسمة قلبت المباراة لصالح الضيوف.",
-      },
-      publishedAt: "2026-12-10T15:40:00Z",
-      tag: { fr: "Premier League", en: "Premier League", ar: "الدوري الممتاز" },
-    },
-    {
-      id: "n2",
-      kicker: { fr: "Transferts", en: "Transfers", ar: "الانتقالات" },
-      title: {
-        fr: "Un milieu de terrain arrive en prêt jusqu'à la fin de saison",
-        en: "Midfielder joins on loan until the end of the season",
-        ar: "لاعب وسط ينضم على سبيل الإعارة حتى نهاية الموسم",
-      },
-      summary: {
-        fr: "Le club a officialisé l'accord ce matin, avec une option d'achat.",
-        en: "The club confirmed the agreement this morning, including an option to buy.",
-        ar: "أعلن النادي عن الاتفاق صباح اليوم مع خيار الشراء.",
-      },
-      publishedAt: "2026-12-10T11:05:00Z",
-      tag: { fr: "Mercato", en: "Transfers", ar: "سوق الانتقالات" },
-    },
-    {
-      id: "n3",
-      kicker: { fr: "Infirmerie", en: "Team news", ar: "أخبار الفريق" },
-      title: {
-        fr: "L'entraîneur confirme le retour de son capitaine",
-        en: "Manager confirms his captain is back in contention",
-        ar: "المدرب يؤكد عودة قائده إلى التشكيلة",
-      },
-      summary: {
-        fr: "Absent depuis trois semaines, le défenseur central devrait débuter sur le banc.",
-        en: "Out for three weeks, the centre-back is expected to start on the bench.",
-        ar: "غاب ثلاثة أسابيع، ومن المتوقع أن يبدأ قلب الدفاع من مقاعد البدلاء.",
-      },
-      publishedAt: "2026-12-10T09:20:00Z",
-      tag: { fr: "Effectif", en: "Squad", ar: "التشكيلة" },
-    },
-    {
-      id: "n4",
-      kicker: { fr: "Résumé", en: "Highlights", ar: "ملخص" },
-      title: {
-        fr: "Les cinq buts de la soirée, action par action",
-        en: "All five goals from last night, action by action",
-        ar: "أهداف الأمس الخمسة، هجمة بهجمة",
-      },
-      summary: {
-        fr: "Retour sur une soirée prolifique, entre frappes de loin et erreurs défensives.",
-        en: "A look back at a prolific night of long-range strikes and defensive mistakes.",
-        ar: "نظرة على ليلة حافلة بالتصويبات البعيدة والأخطاء الدفاعية.",
-      },
-      publishedAt: "2026-12-09T22:55:00Z",
-      tag: { fr: "Résultats", en: "Results", ar: "النتائج" },
-    },
-    {
-      id: "n5",
-      kicker: { fr: "Classement", en: "Standings", ar: "الترتيب" },
-      title: {
-        fr: "La course à l'Europe se resserre en haut de tableau",
-        en: "The race for Europe tightens at the top",
-        ar: "سباق أوروبا يشتد في قمة الجدول",
-      },
-      summary: {
-        fr: "Quatre équipes se tiennent en trois points avant la trêve hivernale.",
-        en: "Four teams are separated by three points before the winter break.",
-        ar: "أربعة فرق تفصلها ثلاث نقاط قبل العطلة الشتوية.",
-      },
-      publishedAt: "2026-12-09T18:10:00Z",
-      tag: { fr: "Analyse", en: "Analysis", ar: "تحليل" },
-    },
-    {
-      id: "n6",
-      kicker: { fr: "Interview", en: "Interview", ar: "حوار" },
-      title: {
-        fr: "Le gardien appelle à la patience avant le choc",
-        en: "Goalkeeper calls for patience before the clash",
-        ar: "الحارس يدعو إلى الصبر قبل القمة",
-      },
-      summary: {
-        fr: "Le portier estime que son équipe doit « rester calme » malgré la série en cours.",
-        en: "The keeper believes his side must stay calm despite their current run.",
-        ar: "يرى الحارس أن فريقه يجب أن يحافظ على هدوئه رغم سلسلة النتائج الحالية.",
-      },
-      publishedAt: "2026-12-09T14:00:00Z",
-      tag: { fr: "Effectif", en: "Squad", ar: "التشكيلة" },
-    },
-    {
-      id: "n7",
-      kicker: { fr: "Féminines", en: "Women's football", ar: "كرة القدم النسائية" },
-      title: {
-        fr: "Le championnat féminin adopte un nouveau format",
-        en: "Women's league confirms a new format",
-        ar: "الدوري النسائي يعتمد نظامًا جديدًا",
-      },
-      summary: {
-        fr: "Deux journées supplémentaires et une phase finale à quatre équipes.",
-        en: "Two extra matchdays and a four-team play-off phase.",
-        ar: "جولتان إضافيتان ومرحلة نهائية بمشاركة أربعة فرق.",
-      },
-      publishedAt: "2026-12-08T16:30:00Z",
-      tag: { fr: "Compétitions", en: "Competitions", ar: "المسابقات" },
-    },
-  ],
-
-  fixtures: [
-    {
-      date: "2026-12-09",
-      matches: [
-        { id: "m1", time: "20:00", status: "ft",
-          home: { name: "Arsenal", short: "ARS", color: "#c8102e" },
-          away: { name: "Real Madrid", short: "RMA", color: "#1b3ef0" },
-          score: { home: 2, away: 4 } },
-        { id: "m2", time: "20:00", status: "ft",
-          home: { name: "Bayern", short: "BAY", color: "#c8102e" },
-          away: { name: "Inter", short: "INT", color: "#0a1a8a" },
-          score: { home: 1, away: 1 } },
-      ],
-    },
-    {
-      date: "2026-12-10",
-      matches: [
-        { id: "m3", time: "18:30", status: "live", minute: 67,
-          home: { name: "Manchester City", short: "MCI", color: "#3d9be9" },
-          away: { name: "Brighton", short: "BHA", color: "#0057b8" },
-          score: { home: 1, away: 0 } },
-        { id: "m4", time: "19:00", status: "ht", minute: 45,
-          home: { name: "Liverpool", short: "LIV", color: "#c8102e" },
-          away: { name: "Chelsea", short: "CHE", color: "#034694" },
-          score: { home: 2, away: 2 } },
-        { id: "m5", time: "20:00", status: "scheduled",
-          home: { name: "Newcastle", short: "NEW", color: "#241f20" },
-          away: { name: "Tottenham", short: "TOT", color: "#132257" },
-          score: null },
-      ],
-    },
-    {
-      date: "2026-12-11",
-      matches: [
-        { id: "m6", time: "17:30", status: "scheduled",
-          home: { name: "Aston Villa", short: "AVL", color: "#670e36" },
-          away: { name: "Manchester United", short: "MUN", color: "#da020e" },
-          score: null },
-        { id: "m7", time: "20:00", status: "scheduled",
-          home: { name: "Arsenal", short: "ARS", color: "#c8102e" },
-          away: { name: "Liverpool", short: "LIV", color: "#c8102e" },
-          score: null },
-      ],
-    },
-  ],
-};
-
-const DEMO_EXTRA_LEAGUES = [
-  { id: "PL", name: { fr: "Premier League", en: "Premier League", ar: "الدوري الإنجليزي الممتاز" }, teams: ["Arsenal", "Manchester City", "Liverpool", "Chelsea", "Tottenham", "Newcastle", "Manchester United", "Aston Villa"] },
-  { id: "CH", name: { fr: "Championship", en: "Championship", ar: "دوري البطولة" }, teams: ["Leicester", "Ipswich", "Leeds", "Southampton", "Norwich", "Coventry", "Middlesbrough", "West Brom"] },
-  { id: "PD", name: { fr: "La Liga", en: "La Liga", ar: "الدوري الإسباني" }, teams: ["Real Madrid", "Barcelona", "Atlético de Madrid", "Girona", "Athletic Club", "Real Sociedad", "Real Betis", "Valencia"] },
-  { id: "SD", name: { fr: "La Liga 2", en: "La Liga 2", ar: "دوري الدرجة الثانية الإسباني" }, teams: ["Espanyol", "Leganés", "Eibar", "Levante", "Real Valladolid", "Sporting Gijón", "Racing Santander", "Elche"] },
-  { id: "SA", name: { fr: "Serie A", en: "Serie A", ar: "الدوري الإيطالي" }, teams: ["Inter", "Juventus", "AC Milan", "Napoli", "Atalanta", "Roma", "Lazio", "Fiorentina"] },
-  { id: "SB", name: { fr: "Serie B", en: "Serie B", ar: "دوري الدرجة الثانية الإيطالي" }, teams: ["Parma", "Como", "Venezia", "Cremonese", "Palermo", "Catanzaro", "Sampdoria", "Bari"] },
-  { id: "BL1", name: { fr: "Bundesliga", en: "Bundesliga", ar: "الدوري الألماني" }, teams: ["Bayern Munich", "Bayer Leverkusen", "Stuttgart", "Borussia Dortmund", "RB Leipzig", "Eintracht Frankfurt", "Hoffenheim", "Freiburg"] },
-  { id: "BL2", name: { fr: "2. Bundesliga", en: "2. Bundesliga", ar: "دوري الدرجة الثانية الألماني" }, teams: ["St. Pauli", "Holstein Kiel", "Fortuna Düsseldorf", "Hamburger SV", "Hannover 96", "Hertha Berlin", "Karlsruher SC", "Paderborn"] },
-  { id: "FL1", name: { fr: "Ligue 1", en: "Ligue 1", ar: "الدوري الفرنسي" }, teams: ["Paris Saint-Germain", "Monaco", "Brest", "Lille", "Nice", "Lens", "Marseille", "Rennes"] },
-  { id: "FL2", name: { fr: "Ligue 2", en: "Ligue 2", ar: "دوري الدرجة الثانية الفرنسي" }, teams: ["Auxerre", "Angers", "Saint-Étienne", "Caen", "Laval", "Grenoble", "Guingamp", "Bordeaux"] },
-  { id: "BOT", name: { fr: "Botola Pro", en: "Botola Pro", ar: "البطولة الاحترافية" }, teams: ["AS FAR", "Raja Casablanca", "Wydad Casablanca", "RS Berkane", "FUS Rabat", "Maghreb Fès", "Ittihad Tanger", "Olympic Safi"] },
-  { id: "CL", name: { fr: "Ligue des champions", en: "Champions League", ar: "دوري أبطال أوروبا" }, teams: ["Real Madrid", "Manchester City", "Bayern Munich", "Paris Saint-Germain", "Arsenal", "Barcelona", "Inter", "Borussia Dortmund"] },
-];
-
-function demoStandingFor(code) {
-  const league = DEMO_EXTRA_LEAGUES.find((l) => l.id === code);
-  if (!league) return null;
-  return {
-    id: code,
-    name: league.name,
-    isDemo: true,
-    rows: league.teams.map((team, index) => {
-      const pos = index + 1;
-      const played = 14;
-      const won = Math.max(2, 10 - index);
-      const drawn = index % 3 === 0 ? 3 : 2;
-      const lost = played - won - drawn;
-      const gf = 28 - index * 2;
-      const ga = 10 + index * 2;
-      return {
-        pos, team,
-        short: teamShort(team),
-        color: teamColor(team),
-        played, won, drawn, lost, gf, ga,
-        gd: gf - ga,
-        pts: won * 3 + drawn,
-      };
-    }),
-  };
-}
 
 /* --------------------------------------------------------------------------
    4. État & utilitaires
@@ -700,7 +490,6 @@ function adaptStandings(payload, code) {
     name: LEAGUE_NAMES[code] ?? { fr: code, en: code, ar: code },
     season: payload?.season ?? 2024,
     rows,
-    isDemo: false,
   };
 }
 
@@ -733,9 +522,8 @@ async function loadResource(key) {
 
   const endpoint = API_CONFIG.endpoints[key];
 
-  if (API_CONFIG.useDemo || !endpoint) {
-    await new Promise((r) => setTimeout(r, 120));
-    return DEMO_DATA[key];
+  if (!endpoint) {
+    throw new Error(`Endpoint indisponible pour « ${key} »`);
   }
 
   const payload = await apiGet(
@@ -934,9 +722,6 @@ function standingsMarkupContent(competition) {
 <span class="standings-card__season">
   Saison ${esc(competition.season ?? 2024)}
 </span>
-      ${competition.isDemo
-        ? `<span class="standings-card__badge standings-card__badge--demo">${esc(t("standings.demoBadge"))}</span>`
-        : ""}
     </div>`;
 
   if (!competition.rows?.length) {
@@ -1077,7 +862,7 @@ async function loadStanding(code) {
   state.standingsGenerations.set(code, generation);
   renderStandingCard(code);
 
-  if (API_CONFIG.useDemo || !API_CONFIG.endpoints.standings) {
+  if (!API_CONFIG.endpoints.standings) {
     state.standingsLoading.delete(code);
     renderStandingCard(code);
     return;
@@ -1107,7 +892,6 @@ const payload = await apiGet(`${standingsUrl}?season=2024`);
           ...state.data.standings[code],
           season: adapted.season,
           rows: [],
-          isDemo: false,
         };
       } else {
         state.data.standings[code] = adapted;
@@ -1124,7 +908,6 @@ const payload = await apiGet(`${standingsUrl}?season=2024`);
         name: LEAGUE_NAMES[code] ?? { fr: code, en: code, ar: code },
         season: 2024,
         rows: [],
-        isDemo: false,
       };
     }
   } finally {
@@ -1227,7 +1010,6 @@ async function refreshLoadedStandings() {
 const REFRESHERS = { fixtures: refreshFixtures, news: refreshNews };
 
 function schedulePolling() {
-  if (API_CONFIG.useDemo) return;
   for (const [key, delay] of Object.entries(API_CONFIG.pollMs)) {
     if (key === "standings") continue;
     if (!delay || delay < 1000) continue;
@@ -1284,7 +1066,7 @@ function setLanguage(lang) {
   applyStaticI18n();
   renderAll();
 
-  if (!API_CONFIG.useDemo && API_CONFIG.endpoints.fixtures) {
+  if (API_CONFIG.endpoints.fixtures) {
     refreshFixtures({ silent: true });
   }
 }
@@ -1333,14 +1115,11 @@ async function init() {
   schedulePolling();
 
   window.__pitchside = {
-    state, API_CONFIG, I18N, DEMO_EXTRA_LEAGUES,
+    state, API_CONFIG, I18N,
     verify: () => {
       const checks = [
         { name: "12 standings leagues", ok: API_CONFIG.standingsLeagues.length === 12 },
-        { name: "12 demo leagues", ok: DEMO_EXTRA_LEAGUES.length === 12 },
         { name: "3 languages", ok: Object.keys(I18N).length === 3 },
-        { name: "all demo standings available",
-          ok: API_CONFIG.standingsLeagues.every((c) => demoStandingFor(c) !== null) },
         { name: "timeout 10s", ok: API_CONFIG.timeoutMs === 10000 },
         { name: "concurrency limited",
           ok: API_CONFIG.standingsConcurrency >= 1 && API_CONFIG.standingsConcurrency <= 5 },
