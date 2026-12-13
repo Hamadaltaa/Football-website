@@ -711,7 +711,29 @@ function adaptStandings(payload, code) {
 
 const warned = new Set();
 
+
 async function loadResource(key) {
+  // Les actualités sont chargées depuis le fichier articles.json
+  if (key === "news") {
+    const response = await fetch("./articles.json", {
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Impossible de charger articles.json (${response.status})`
+      );
+    }
+
+    const payload = await response.json();
+
+    if (!payload || !Array.isArray(payload.items)) {
+      throw new Error("Format invalide dans articles.json");
+    }
+
+    return payload.items;
+  }
+
   const endpoint = API_CONFIG.endpoints[key];
 
   if (API_CONFIG.useDemo || !endpoint) {
@@ -721,50 +743,89 @@ async function loadResource(key) {
 
   try {
     const payload = await apiGet(
-      API_CONFIG.endpoints[key].replace("{lang}", encodeURIComponent(state.lang)),
+      endpoint.replace("{lang}", encodeURIComponent(state.lang))
     );
 
     let adapted;
-    if (key === "fixtures") adapted = adaptScores(payload);
-    else if (key === "news") adapted = payload.items ?? payload.news ?? payload;
-    else adapted = payload;
+
+    if (key === "fixtures") {
+      adapted = adaptScores(payload);
+    } else {
+      adapted = payload;
+    }
 
     warned.delete(key);
     return adapted;
   } catch (error) {
     if (!API_CONFIG.fallbackToDemo) throw error;
+
     if (!warned.has(key)) {
       warned.add(key);
-      console.warn(`[${key}] API indisponible (${error.message}) — repli démo.`);
+      console.warn(`[${key}] API indisponible (${error.message})`);
     }
+
     return DEMO_DATA[key];
   }
 }
 
+
 /* --------------------------------------------------------------------------
    7. Rendu — actualités
    -------------------------------------------------------------------------- */
+
 
 function tileMarkup(item, { hero = false } = {}) {
   const kicker = loc(item.kicker);
   const title = loc(item.title);
   const summary = loc(item.summary);
   const tag = loc(item.tag);
-  const live = item.live === true;
+
+  const imageUrl =
+    typeof item.image === "string" &&
+    /^https?:\/\//i.test(item.image)
+      ? item.image
+      : "";
+
+  const articleUrl =
+    typeof item.url === "string" &&
+    /^https?:\/\//i.test(item.url)
+      ? item.url
+      : "";
+
+  const media = imageUrl
+    ? `<div class="tile__media">
+         <img src="${esc(imageUrl)}"
+              alt="${esc(title)}"
+              loading="lazy">
+       </div>`
+    : `<div class="tile__media tile__media--placeholder"
+            data-label="${esc(tag)}"
+            role="img"
+            aria-label="${esc(tag)}"></div>`;
+
   return `
     <article class="tile${hero ? " tile--hero" : ""}">
-      <div class="tile__media tile__media--placeholder" data-label="${esc(tag)}" role="img" aria-label="${esc(tag)}"></div>
+      ${media}
       <div class="tile__body">
-        <span class="tile__kicker${live ? " tile__kicker--live" : ""}">${esc(kicker)}</span>
+        <span class="tile__kicker">${esc(kicker)}</span>
         <h3 class="tile__headline">${esc(title)}</h3>
         ${summary ? `<p class="tile__summary">${esc(summary)}</p>` : ""}
         <span class="tile__meta">${esc(fmtRelative(item.publishedAt))}</span>
       </div>
-      <a class="tile__link" href="#" aria-label="${esc(title)}"></a>
+      ${
+        articleUrl
+          ? `<a class="tile__link"
+                href="${esc(articleUrl)}"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="${esc(title)}"></a>`
+          : ""
+      }
     </article>`;
 }
 
 function renderNews() {
+
   const items = state.data.news ?? [];
   const grid = $("#news-grid");
   const latest = $("#latest-grid");
