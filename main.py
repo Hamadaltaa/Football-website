@@ -38,7 +38,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("pitchside")
 
-API_BASE_URL = os.getenv("API_BASE_URL", "https://football-data.org").rstrip("/")
+API_BASE_URL = os.getenv("API_BASE_URL", "https://api.football-data.org/v4").rstrip("/")
 API_KEY = os.getenv("FOOTBALL_DATA_API_KEY", "").strip()
 APP_ENV = os.getenv("APP_ENV", "production").lower()
 CASABLANCA_TZ = ZoneInfo("Africa/Casablanca")
