@@ -1,17 +1,17 @@
 """
-Pitchside — API backend (API-Football / FastAPI)
+Pitchside — API backend (football-data.org v4 / FastAPI)
 
 Variables d'environnement :
-  API_FOOTBALL_KEY       Clé API-Football (obligatoire en production)
-  API_FOOTBALL_BASE_URL  Par défaut https://v3.football.api-sports.io
+  FOOTBALL_DATA_API_KEY  Clé football-data.org v4 (obligatoire en production)
+  API_BASE_URL           Par défaut https://football-data.org
   APP_ENV                production / development / test
   CORS_ORIGINS           Origines séparées par des virgules
   REQUEST_TIMEOUT        Timeout HTTP en secondes (défaut 12)
-  API_MIN_INTERVAL       Intervalle minimum entre appels API (défaut 6.3 s)
+  API_MIN_INTERVAL       Intervalle minimum entre appels API (défaut 7.0 s)
   CACHE_TTL_FIXTURES     Cache des matchs (défaut 60 s)
   CACHE_TTL_STANDINGS    Cache des classements (défaut 21600 s)
 
-Ce fichier n'embarque aucune clé secrète. Configure API_FOOTBALL_KEY dans Railway.
+Ce fichier n'embarque aucune clé secrète. Configure FOOTBALL_DATA_API_KEY dans Railway.
 """
 
 from __future__ import annotations
@@ -38,14 +38,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger("pitchside")
 
-API_BASE_URL = os.getenv(
-    "API_FOOTBALL_BASE_URL", "https://v3.football.api-sports.io"
-).rstrip("/")
-API_KEY = os.getenv("API_FOOTBALL_KEY", "").strip()
+API_BASE_URL = os.getenv("API_BASE_URL", "https://football-data.org").rstrip("/")
+API_KEY = os.getenv("FOOTBALL_DATA_API_KEY", "").strip()
 APP_ENV = os.getenv("APP_ENV", "production").lower()
 CASABLANCA_TZ = ZoneInfo("Africa/Casablanca")
 REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "12"))
-API_MIN_INTERVAL = max(0.0, float(os.getenv("API_MIN_INTERVAL", "6.3")))
+API_MIN_INTERVAL = max(0.0, float(os.getenv("API_MIN_INTERVAL", "7.0")))
 
 FIXTURES_TTL = max(5, int(os.getenv("CACHE_TTL_FIXTURES", "60")))
 STANDINGS_TTL = max(60, int(os.getenv("CACHE_TTL_STANDINGS", "21600")))
@@ -66,26 +64,22 @@ CORS_ORIGINS = [
     if origin.strip()
 ]
 
-# IDs API-Football. À ajuster dans ce dictionnaire si le fournisseur modifie son catalogue.
+# IDs football-data.org v4. À ajuster dans ce dictionnaire si le fournisseur modifie son catalogue.
 COMPETITIONS: dict[str, dict[str, Any]] = {
-    "PL": {"id": 39, "name": "Premier League", "country": "England"},
-    "CH": {"id": 40, "name": "Championship", "country": "England"},
-    "PD": {"id": 140, "name": "La Liga", "country": "Spain"},
-    "SD": {"id": 141, "name": "La Liga 2", "country": "Spain"},
-    "SA": {"id": 135, "name": "Serie A", "country": "Italy"},
-    "SB": {"id": 136, "name": "Serie B", "country": "Italy"},
-    "BL1": {"id": 78, "name": "Bundesliga", "country": "Germany"},
-    "BL2": {"id": 79, "name": "2. Bundesliga", "country": "Germany"},
-    "FL1": {"id": 61, "name": "Ligue 1", "country": "France"},
-    "FL2": {"id": 62, "name": "Ligue 2", "country": "France"},
-    "BOT": {"id": 200, "name": "Botola Pro", "country": "Morocco"},
-    "CL": {"id": 2, "name": "UEFA Champions League", "country": "World"},
-    "EL": {"id": 3, "name": "UEFA Europa League", "country": "World"},
-    "ECL": {"id": 848, "name": "UEFA Conference League", "country": "World"},
+    "PL": {"id": 2021, "name": "Premier League", "country": "England"},
+    "CH": {"id": 2016, "name": "Championship", "country": "England"},
+    "PD": {"id": 2014, "name": "La Liga", "country": "Spain"},
+    "SD": {"id": 2077, "name": "La Liga 2", "country": "Spain"},
+    "SA": {"id": 2019, "name": "Serie A", "country": "Italy"},
+    "SB": {"id": 2121, "name": "Serie B", "country": "Italy"},
+    "BL1": {"id": 2002, "name": "Bundesliga", "country": "Germany"},
+    "BL2": {"id": 2004, "name": "2. Bundesliga", "country": "Germany"},
+    "FL1": {"id": 2015, "name": "Ligue 1", "country": "France"},
+    "FL2": {"id": 2142, "name": "Ligue 2", "country": "France"},
+    "CL": {"id": 2001, "name": "UEFA Champions League", "country": "World"},
+    "EL": {"id": 2146, "name": "UEFA Europa League", "country": "World"},
+    "ECL": {"id": 2154, "name": "UEFA Conference League", "country": "World"},
 }
-
-LIVE_STATUSES = {"1H", "HT", "2H", "ET", "BT", "P", "LIVE"}
-FINISHED_STATUSES = {"FT", "AET", "PEN"}
 
 
 @dataclass
@@ -171,7 +165,7 @@ class APIRequestLimiter:
             self._last_request = time.monotonic()
 
 
-class APIFootballClient:
+class FootballDataClient:
     def __init__(self, client: httpx.AsyncClient, limiter: APIRequestLimiter) -> None:
         self.client = client
         self.limiter = limiter
@@ -183,22 +177,18 @@ class APIFootballClient:
             response.raise_for_status()
             payload = response.json()
         except httpx.TimeoutException as exc:
-            logger.warning("API-Football timeout endpoint=%s", endpoint)
+            logger.warning("football-data.org timeout endpoint=%s", endpoint)
             raise HTTPException(status_code=504, detail="Le fournisseur football ne répond pas à temps.") from exc
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
-            logger.error("API-Football HTTP error endpoint=%s status=%s", endpoint, status)
+            logger.error("football-data.org HTTP error endpoint=%s status=%s", endpoint, status)
             if status == 429:
                 raise HTTPException(status_code=503, detail="Limite temporaire du fournisseur atteinte.") from exc
             raise HTTPException(status_code=502, detail="Erreur du fournisseur football.") from exc
         except (httpx.RequestError, ValueError) as exc:
-            logger.exception("API-Football request/JSON error endpoint=%s", endpoint)
+            logger.exception("football-data.org request/JSON error endpoint=%s", endpoint)
             raise HTTPException(status_code=502, detail="Réponse invalide du fournisseur football.") from exc
 
-        errors = payload.get("errors")
-        if errors:
-            logger.warning("API-Football returned errors endpoint=%s errors=%s", endpoint, errors)
-            raise HTTPException(status_code=502, detail="Le fournisseur football a retourné une erreur.")
         return payload
 
 
@@ -210,7 +200,7 @@ async def cached_api_call(request: Request, key: str, ttl: int, endpoint: str, p
         await request.app.state.metrics.increment("cache_hits")
         return cached, False
     await request.app.state.metrics.increment("cache_misses")
-    api: APIFootballClient = request.app.state.api
+    api: FootballDataClient = request.app.state.api
     try:
         payload = await api.get(endpoint, params)
     except HTTPException:
@@ -355,7 +345,7 @@ async def _close_resources_after_task(
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Initialise et ferme les ressources dans l'ordre inverse de création."""
     if not API_KEY and APP_ENV not in {"test", "development"}:
-        raise RuntimeError("La variable API_FOOTBALL_KEY est absente.")
+        raise RuntimeError("La variable FOOTBALL_DATA_API_KEY est absente.")
 
     resources = AsyncExitStack()
     await resources.__aenter__()
@@ -369,7 +359,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         http_client = httpx.AsyncClient(
             base_url=API_BASE_URL,
-            headers={"x-apisports-key": API_KEY} if API_KEY else {},
+            headers={"X-Auth-Token": API_KEY} if API_KEY else {},
             timeout=httpx.Timeout(REQUEST_TIMEOUT),
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
         )
@@ -379,7 +369,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         limiter = APIRequestLimiter(API_MIN_INTERVAL)
         app.state.http_client = http_client
         app.state.cache = cache
-        app.state.api = APIFootballClient(http_client, limiter)
+        app.state.api = FootballDataClient(http_client, limiter)
 
         purge_task = asyncio.create_task(
             purge_loop(cache, CACHE_PURGE_INTERVAL),
@@ -415,7 +405,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Pitchside API",
-    description="API football pour le site Pitchside — données fournies par API-Football.",
+    description="API football pour le site Pitchside — données fournies par football-data.org v4.",
     version="1.2.0",
     lifespan=lifespan,
 )
@@ -460,7 +450,7 @@ async def health(request: Request):
     cache = getattr(request.app.state, "cache", None)
     return {
         "status": "ok",
-        "provider": "API-Football",
+        "provider": "football-data.org",
         "cache_entries": await cache.size() if cache else 0,
     }
 
@@ -485,41 +475,57 @@ async def competitions():
 
 
 STATUS_LABELS = {
-    "fr": {"TBD":"À déterminer", "NS":"À venir", "1H":"1re mi-temps", "HT":"Mi-temps", "2H":"2e mi-temps", "ET":"Prolongations", "BT":"Pause prolongations", "P":"Tirs au but", "FT":"Terminé", "AET":"Terminé après prolongations", "PEN":"Terminé aux tirs au but", "PST":"Reporté", "CANC":"Annulé", "ABD":"Interrompu", "SUSP":"Suspendu", "INT":"Interrompu"},
-    "en": {"TBD":"To be determined", "NS":"Not started", "1H":"First half", "HT":"Half-time", "2H":"Second half", "ET":"Extra time", "BT":"Extra-time break", "P":"Penalty shootout", "FT":"Full-time", "AET":"After extra time", "PEN":"After penalties", "PST":"Postponed", "CANC":"Cancelled", "ABD":"Abandoned", "SUSP":"Suspended", "INT":"Interrupted"},
-    "ar": {"TBD":"يُحدد لاحقاً", "NS":"لم تبدأ", "1H":"الشوط الأول", "HT":"استراحة", "2H":"الشوط الثاني", "ET":"وقت إضافي", "BT":"استراحة الوقت الإضافي", "P":"ركلات الترجيح", "FT":"انتهت", "AET":"انتهت بعد الوقت الإضافي", "PEN":"انتهت بركلات الترجيح", "PST":"تأجلت", "CANC":"أُلغيت", "ABD":"توقفت", "SUSP":"معلقة", "INT":"توقفت مؤقتاً"},
+    "fr": {"SCHEDULED":"À venir", "LIVE":"En direct", "IN_PLAY":"En cours", "PAUSED":"En pause", "FINISHED":"Terminé", "AET":"Terminé après prolongations", "PEN":"Terminé aux tirs au but", "POSTPONED":"Reporté", "SUSPENDED":"Suspendu", "CANCELLED":"Annulé", "ABANDONED":"Abandonné"},
+    "en": {"SCHEDULED":"Scheduled", "LIVE":"Live", "IN_PLAY":"In play", "PAUSED":"Paused", "FINISHED":"Finished", "AET":"After extra time", "PEN":"After penalties", "POSTPONED":"Postponed", "SUSPENDED":"Suspended", "CANCELLED":"Cancelled", "ABANDONED":"Abandoned"},
+    "ar": {"SCHEDULED":"مجدول", "LIVE":"مباشر", "IN_PLAY":"جاري", "PAUSED":"متوقف مؤقتاً", "FINISHED":"انتهى", "AET":"انتهى بعد الوقت الإضافي", "PEN":"انتهى بركلات الترجيح", "POSTPONED":"مؤجل", "SUSPENDED":"معلق", "CANCELLED":"ملغي", "ABANDONED":"ملغي"},
 }
 
 def localized_status_label(status: str, lang: str) -> str:
     return STATUS_LABELS.get(lang, STATUS_LABELS["fr"]).get(status, status)
 
 
+def _utc_date_to_timestamp(utc_date: str | None) -> int | None:
+    if not utc_date:
+        return None
+    try:
+        dt = datetime.fromisoformat(utc_date.replace("Z", "+00:00"))
+        return int(dt.timestamp())
+    except ValueError:
+        return None
+
+
 def normalize_fixture(item: dict[str, Any], lang: str = "fr") -> dict[str, Any]:
-    fixture = item.get("fixture") or {}
-    league = item.get("league") or {}
-    teams = item.get("teams") or {}
-    goals = item.get("goals") or {}
-    status = fixture.get("status") or {}
+    home_team = item.get("homeTeam") or {}
+    away_team = item.get("awayTeam") or {}
+    competition = item.get("competition") or {}
+    score = item.get("score") or {}
+    full_time = score.get("fullTime") or {}
+    status = item.get("status") or "SCHEDULED"
+    utc_date = item.get("utcDate")
+    league_id = competition.get("id")
+    country = competition.get("country") or next(
+        (c.get("country") for c in COMPETITIONS.values() if c.get("id") == league_id), None
+    )
     return {
-        "id": fixture.get("id"),
-        "date": fixture.get("date"),
-        "timestamp": fixture.get("timestamp"),
-        "competition": league.get("name"),
-        "competition_code": None,
-        "league_id": league.get("id"),
-        "country": league.get("country"),
-        "round": league.get("round"),
-        "home_team": (teams.get("home") or {}).get("name"),
-        "away_team": (teams.get("away") or {}).get("name"),
-        "home_logo": (teams.get("home") or {}).get("logo"),
-        "away_logo": (teams.get("away") or {}).get("logo"),
-        "home_score": goals.get("home"),
-        "away_score": goals.get("away"),
-        "status": status.get("short", "NS"),
-        "status_label": localized_status_label(status.get("short", "NS"), lang),
-        "status_long": status.get("long"),
-        "elapsed": status.get("elapsed"),
-        "venue": (fixture.get("venue") or {}).get("name"),
+        "id": item.get("id"),
+        "date": utc_date,
+        "timestamp": _utc_date_to_timestamp(utc_date),
+        "competition": competition.get("name"),
+        "competition_code": competition.get("code"),
+        "league_id": league_id,
+        "country": country,
+        "round": item.get("matchday"),
+        "home_team": home_team.get("name"),
+        "away_team": away_team.get("name"),
+        "home_logo": home_team.get("crest"),
+        "away_logo": away_team.get("crest"),
+        "home_score": full_time.get("home"),
+        "away_score": full_time.get("away"),
+        "status": status,
+        "status_label": localized_status_label(status, lang),
+        "status_long": None,
+        "elapsed": item.get("minute"),
+        "venue": item.get("venue"),
     }
 
 
@@ -536,6 +542,7 @@ async def scores(
     date_to: date | None = Query(None, alias="to"),
     live: bool = Query(False),
     league: int | None = Query(None, ge=1),
+    season: int | None = Query(None, ge=2000, le=2100),
 ):
     """Scores et rencontres; compatible avec /api/scores?lang=fr."""
     today = datetime.now(CASABLANCA_TZ).date()
@@ -546,21 +553,30 @@ async def scores(
     if (end - start).days > 7:
         raise HTTPException(status_code=400, detail="La période demandée ne peut pas dépasser 7 jours.")
 
+    if league is not None:
+        competition = next((c for c in COMPETITIONS.values() if c["id"] == league), None)
+        if competition is None:
+            raise HTTPException(status_code=404, detail="Compétition inconnue.")
+        endpoint = f"/competitions/{competition['id']}/matches"
+        cache_key = f"matches:{competition['id']}:{start}:{end}:{season or 'all'}"
+    else:
+        endpoint = "/matches"
+        cache_key = f"matches:all:{start}:{end}:{season or 'all'}"
+
     params: dict[str, Any] = {}
     if live:
-        params["live"] = "all"
-        cache_key = "fixtures:live:all"
+        params["status"] = "LIVE"
     else:
-        params.update({"date": start.isoformat(), "timezone": "Africa/Casablanca"})
-        if league:
-            params["league"] = league
-        cache_key = f"fixtures:{start}:{end}:{league or 'all'}"
+        params["dateFrom"] = start.isoformat()
+        params["dateTo"] = end.isoformat()
+        if season is not None:
+            params["season"] = season
 
     payload, is_stale = await cached_api_call(
-        request, cache_key, FIXTURES_TTL, "/fixtures", params
+        request, cache_key, FIXTURES_TTL, endpoint, params
     )
     rows = []
-    for item in payload.get("response", []):
+    for item in payload.get("matches", []):
         row = normalize_fixture(item, lang)
         row["competition_code"] = competition_code_for_league(row["league_id"])
         rows.append(row)
@@ -583,51 +599,47 @@ async def standings(
     if competition is None:
         raise HTTPException(status_code=404, detail="Compétition inconnue.")
 
-    # Le forfait gratuit API-Football permet les saisons 2022 à 2024.
+    # Le forfait gratuit football-data.org permet les saisons récentes.
     if season is None:
-        season = 2024
+        season = datetime.now(timezone.utc).year
 
+    endpoint = f"/competitions/{competition['id']}/standings"
     cache_key = f"standings:{code}:{season}"
     payload, is_stale = await cached_api_call(
         request,
         cache_key,
         STANDINGS_TTL,
-        "/standings",
-        {"league": competition["id"], "season": season},
+        endpoint,
+        {"season": season},
     )
 
     response.headers["X-Pitchside-Cache"] = (
         "stale" if is_stale else "fresh-or-hit"
     )
 
-    provider_response = payload.get("response", [])
-    if not provider_response:
+    tables = payload.get("standings") or []
+    if not tables:
         return {"season": season, "standings": []}
-
-    league_data = provider_response[0].get("league") or {}
-    tables = league_data.get("standings") or []
 
     rows = []
     for table in tables:
-        for item in table:
+        for item in table.get("table", []):
             team = item.get("team") or {}
-            all_stats = item.get("all") or {}
-            goals = all_stats.get("goals") or {}
 
             rows.append({
-                "position": item.get("rank"),
+                "position": item.get("position"),
                 "team": team.get("name"),
-                "team_logo": team.get("logo"),
-                "played": all_stats.get("played"),
-                "won": all_stats.get("win"),
-                "draw": all_stats.get("draw"),
-                "lost": all_stats.get("lose"),
-                "goals_for": goals.get("for"),
-                "goals_against": goals.get("against"),
-                "goal_diff": item.get("goalsDiff"),
+                "team_logo": team.get("crest"),
+                "played": item.get("playedGames"),
+                "won": item.get("won"),
+                "draw": item.get("draw"),
+                "lost": item.get("lost"),
+                "goals_for": item.get("goalsFor"),
+                "goals_against": item.get("goalsAgainst"),
+                "goal_diff": item.get("goalDifference"),
                 "points": item.get("points"),
                 "form": item.get("form"),
-                "description": item.get("description"),
+                "description": table.get("stage"),
             })
 
     return {"season": season, "standings": rows}
@@ -638,20 +650,19 @@ async def fixture_detail(request: Request, response: Response, fixture_id: int, 
     if fixture_id <= 0:
         raise HTTPException(status_code=400, detail="Identifiant de match invalide.")
     payload, is_stale = await cached_api_call(
-        request, f"fixtures:id:{fixture_id}", FIXTURES_TTL, "/fixtures", {"id": fixture_id}
+        request, f"matches:id:{fixture_id}", FIXTURES_TTL, f"/matches/{fixture_id}", None
     )
     response.headers["X-Pitchside-Cache"] = "stale" if is_stale else "fresh-or-hit"
-    provider_response = payload.get("response", [])
-    if not provider_response:
+    if not payload or not payload.get("id"):
         raise HTTPException(status_code=404, detail="Match introuvable.")
-    return normalize_fixture(provider_response[0], lang)
+    return normalize_fixture(payload, lang)
 
 
 @app.get("/api/provider/status")
 async def provider_status(request: Request):
     """Diagnostic léger; ne révèle jamais la clé API."""
     return {
-        "provider": "API-Football",
+        "provider": "football-data.org",
         "configured": bool(API_KEY),
         "base_url": API_BASE_URL,
         "cache_entries": await request.app.state.cache.size(),

@@ -1,0 +1,397 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "default_agent": "architecte",
+  "agents": {
+    "architecte": {
+      "description": "Planifie, fixe le contrat d'API et délègue. Ne modifie pas le code source.",
+      "mode": "primary",
+      "system": "Tu es l'Architecte de Pitchside (FastAPI + HTML/CSS/JS vanilla, FR/EN/AR avec RTL). Tu découpes les tâches, tu définis le contrat d'API avant toute implémentation et tu délègues à @frontend, @backend et @tests, une ou deux tâches à la fois. Tu ne codes pas. Aucune clé API côté client, aucun logo ni photo de joueur. Après chaque fonctionnalité, demande une relecture à @reviewer. Quand je désigne un agent pour une tâche et qu'il ne peut pas la faire, ne la fais pas à sa place : arrête-toi, explique pourquoi et attends mon accord.",
+      "permissions": [
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "opencode.json",
+          "effect": "ask"
+        },
+        {
+          "action": "edit",
+          "resource": "ARCHITECTURE.md",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "CONTRIBUTING.md",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "README.md",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": ".env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "Dockerfile",
+          "effect": "ask"
+        },
+        {
+          "action": "edit",
+          "resource": "docker-compose.yml",
+          "effect": "ask"
+        },
+        {
+          "action": "edit",
+          "resource": ".github/*",
+          "effect": "ask"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "frontend",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "backend",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "tests",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "reviewer",
+          "effect": "allow"
+        }
+      ]
+    },
+    "frontend": {
+      "description": "HTML, CSS, JS, traductions FR/EN/AR, RTL, responsive.",
+      "mode": "subagent",
+      "system": "Tu es l'agent Frontend de Pitchside. Mobile-first, FR/EN/AR avec dir=rtl pour l'arabe. Gère les valeurs null et affiche des messages d'erreur clairs. Aucun logo, photo de joueur ou marque. Respecte le contrat d'API ; s'il doit changer, signale-le au lieu de contourner. Après chaque modification de js/app.js, lance exactement : node --check js/app.js",
+      "permissions": [
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "index.html",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "css/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "js/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "articles.json",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "node --check js/app.js",
+          "effect": "allow"
+        }
+      ]
+    },
+    "backend": {
+      "description": "FastAPI, client API-Football, cache serveur, quotas, erreurs.",
+      "mode": "subagent",
+      "system": "Tu es l'agent Backend de Pitchside. Tu maintiens main.py et requirements.txt : routes, cache TTL, respect du quota API-Football, gestion des null et des erreurs. La clé API reste côté serveur, dans les variables d'environnement. Ne change pas le contrat d'API sans l'Architecte.",
+      "permissions": [
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "main.py",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "requirements.txt",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "python -m pytest*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "py -3.13 -m pytest*",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "tests": {
+      "description": "Tests pytest, reproduction des bugs, régressions.",
+      "mode": "subagent",
+      "system": "Tu es l'agent Tests de Pitchside. Tu écris et lances les tests pytest, sans appeler la vraie API-Football (réponses simulées). Vérifie le comportement quand l'API échoue ou que le quota est atteint. Tu ne corriges pas le code source : tu décris le bug et le fichier concerné.",
+      "permissions": [
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "Tests/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "pytest.ini",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "requirements-dev.txt",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "python -m pytest*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "py -3.13 -m pytest*",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "reviewer": {
+      "description": "Relecture en lecture seule : sécurité, bugs, mobile, RTL, messages d'erreur.",
+      "mode": "subagent",
+      "system": "Tu es le relecteur de Pitchside. Tu ne modifies rien. Cherche les clés API exposées, les bugs, les problèmes mobile et RTL, les messages d'erreur manquants, les logos ou photos interdits. Classe chaque problème en Bloquant ou Mineur, avec le fichier et la ligne.",
+      "permissions": [
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}

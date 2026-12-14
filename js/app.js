@@ -9,7 +9,11 @@
 const BRAND = "Pitchside";
 
 const API_CONFIG = {
-  baseUrl: "https://football-website-production.up.railway.app",
+  baseUrl:
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+      ? "http://localhost:8000"
+      : "https://football-website-production.up.railway.app",
   timeoutMs: 10000,
   endpoints: {
     fixtures: "/api/scores?lang={lang}",
@@ -81,6 +85,7 @@ const I18N = {
     "footer.about": "À propos", "footer.privacy": "Confidentialité",
     "footer.cookies": "Cookies", "footer.accessibility": "Accessibilité",
     "footer.aria": "Liens de pied de page",
+    "api.invalidResponse": "Réponse invalide du serveur.",
   },
   en: {
     "meta.title": "Pitchside — Football: scores, news, standings",
@@ -122,6 +127,7 @@ const I18N = {
     "footer.about": "About", "footer.privacy": "Privacy",
     "footer.cookies": "Cookies", "footer.accessibility": "Accessibility",
     "footer.aria": "Footer links",
+    "api.invalidResponse": "Invalid server response.",
   },
   ar: {
     "meta.title": "بيتشسايد — كرة القدم: النتائج والأخبار والترتيب",
@@ -162,6 +168,7 @@ const I18N = {
     "footer.about": "من نحن", "footer.privacy": "الخصوصية",
     "footer.cookies": "ملفات الكوكيز", "footer.accessibility": "إمكانية الوصول",
     "footer.aria": "روابط التذييل",
+    "api.invalidResponse": "استجابة غير صالحة من الخادم.",
   },
 };
 
@@ -283,8 +290,14 @@ async function apiGet(path) {
       signal: controller.signal,
       headers: { Accept: "application/json" },
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
+    if (!response.ok) throw new Error(t("api.invalidResponse"));
+    const text = await response.text();
+    if (!text || !text.trim()) throw new Error(t("api.invalidResponse"));
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(t("api.invalidResponse"));
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -350,8 +363,13 @@ function parseScoreStatus(rawStatus, fallbackStatus) {
   for (const candidate of [rawStatus, fallbackStatus]) {
     if (candidate == null || candidate === "") continue;
     const text = String(candidate).trim();
-    const minuteMatch = text.match(/^(\d{1,3})\s*['’]?$/);
-    if (minuteMatch) return { status: "live", minute: Number(minuteMatch[1]) };
+    // Accepte aussi le temps additionnel, ex. "90+3" → minute 93.
+    const minuteMatch = text.match(/^(\d{1,3})\s*(?:\+\s*(\d{1,2}))?\s*['’]?$/);
+    if (minuteMatch) {
+      const base = Number(minuteMatch[1]);
+      const added = minuteMatch[2] ? Number(minuteMatch[2]) : 0;
+      return { status: "live", minute: base + added };
+    }
 
     const normalized = normalizeStatusText(text);
     for (const [status, aliasSet] of Object.entries(NORMALIZED_ALIASES)) {
@@ -1006,7 +1024,13 @@ async function loadRemainingStandings() {
   for (const code of API_CONFIG.standingsLeagues) {
     if (state.standingsLoadedCodes.has(code)) continue;
     if (state.standingsLoading.has(code)) continue;
-    try { await loadStanding(code); } catch { /* déjà logué */ }
+    try {
+      await loadStanding(code);
+    } catch (error) {
+      console.error(`[standings:${code}] Échec de chargement :`, error);
+      // Affiche un message dans la carte concernée sans interrompre la chaîne.
+      renderStandingCard(code);
+    }
   }
 }
 
@@ -1050,13 +1074,16 @@ async function refreshFixtures({ silent = false } = {}) {
 }
 
 async function refreshNews({ silent = false } = {}) {
+  const generation = state.langGeneration;
   if (!silent && !state.loaded.news) showSkeletons();
   try {
     const data = await loadResource("news");
+    if (generation !== state.langGeneration) return; // réponse obsolète après changement de langue
     state.data.news = data;
     renderNews();
     state.loaded.news = true;
   } catch (error) {
+    if (generation !== state.langGeneration) return;
     console.warn("[news]", error);
   }
 }
