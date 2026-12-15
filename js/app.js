@@ -21,10 +21,7 @@ const API_CONFIG = {
     news: null,
   },
   /** [A] Grands championnats d'abord (ordre visuel = ordre de chargement). */
-  standingsLeagues: [
-    "PL", "PD", "SA", "BL1", "FL1", "CL",
-    "CH", "SD", "SB", "BL2", "FL2",
-  ],
+  standingsLeagues: ["PL", "FL1", "PD", "BL1", "SA"],
   pollMs: {
     fixtures: 30000,
     standings: 300000,
@@ -1229,7 +1226,7 @@ async function init() {
     state, API_CONFIG, I18N,
     verify: () => {
       const checks = [
-        { name: "12 standings leagues", ok: API_CONFIG.standingsLeagues.length === 12 },
+        { name: "5 standings leagues", ok: API_CONFIG.standingsLeagues.length === 5 },
         { name: "3 languages", ok: Object.keys(I18N).length === 3 },
         { name: "timeout 10s", ok: API_CONFIG.timeoutMs === 10000 },
         { name: "concurrency limited",
