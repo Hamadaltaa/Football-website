@@ -22,7 +22,7 @@ const API_CONFIG = {
   },
   /** [A] Grands championnats d'abord (ordre visuel = ordre de chargement). */
   standingsLeagues: [
-    "BOT", "PL", "PD", "SA", "BL1", "FL1", "CL",
+    "PL", "PD", "SA", "BL1", "FL1", "CL",
     "CH", "SD", "SB", "BL2", "FL2",
   ],
   pollMs: {
@@ -479,7 +479,6 @@ const LEAGUE_NAMES = {
   BL2: { fr: "2. Bundesliga", en: "2. Bundesliga", ar: "دوري الدرجة الثانية الألماني" },
   FL1: { fr: "Ligue 1", en: "Ligue 1", ar: "الدوري الفرنسي" },
   FL2: { fr: "Ligue 2", en: "Ligue 2", ar: "دوري الدرجة الثانية الفرنسي" },
-  BOT: { fr: "Botola Pro", en: "Botola Pro", ar: "البطولة الاحترافية" },
   CL: { fr: "Ligue des champions", en: "Champions League", ar: "دوري أبطال أوروبا" },
 };
 
@@ -987,7 +986,7 @@ async function loadStanding(code) {
   encodeURIComponent(code),
 );
 
-const payload = await apiGet(`${standingsUrl}?season=2024`);
+const payload = await apiGet(standingsUrl);
 
     if (state.standingsGenerations.get(code) !== generation) return;
 
