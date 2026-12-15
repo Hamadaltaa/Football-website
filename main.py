@@ -618,29 +618,30 @@ async def standings(
     )
 
     tables = payload.get("standings") or []
-    if not tables:
+    # Ne garder que le tableau TOTAL (football-data.org v4 renvoie aussi HOME et AWAY).
+    total_table = next((t for t in tables if t.get("type") == "TOTAL"), None)
+    if total_table is None:
         return {"season": season, "standings": []}
 
     rows = []
-    for table in tables:
-        for item in table.get("table", []):
-            team = item.get("team") or {}
+    for item in total_table.get("table", []):
+        team = item.get("team") or {}
 
-            rows.append({
-                "position": item.get("position"),
-                "team": team.get("name"),
-                "team_logo": team.get("crest"),
-                "played": item.get("playedGames"),
-                "won": item.get("won"),
-                "draw": item.get("draw"),
-                "lost": item.get("lost"),
-                "goals_for": item.get("goalsFor"),
-                "goals_against": item.get("goalsAgainst"),
-                "goal_diff": item.get("goalDifference"),
-                "points": item.get("points"),
-                "form": item.get("form"),
-                "description": table.get("stage"),
-            })
+        rows.append({
+            "position": item.get("position"),
+            "team": team.get("name"),
+            "team_logo": team.get("crest"),
+            "played": item.get("playedGames"),
+            "won": item.get("won"),
+            "draw": item.get("draw"),
+            "lost": item.get("lost"),
+            "goals_for": item.get("goalsFor"),
+            "goals_against": item.get("goalsAgainst"),
+            "goal_diff": item.get("goalDifference"),
+            "points": item.get("points"),
+            "form": item.get("form"),
+            "description": total_table.get("stage"),
+        })
 
     return {"season": season, "standings": rows}
 
