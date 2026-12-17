@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap");
 
 /* ==========================================================================
    PITCHSIDE 2.0 — PREMIUM FOOTBALL EXPERIENCE
@@ -37,6 +38,12 @@
 
   --live: #ff526b;
   --live-bg: linear-gradient(135deg, #ff526b, #e72c4c);
+  --live-soft: rgba(255, 82, 107, 0.14);
+  --live-text: #ff7184;
+  --on-brand: #09140c;
+  --footer-bg: #080e19;
+  --ink-table: #c6d0df;
+  --line-strong: rgba(255, 255, 255, 0.22);
 
   --header-bg:
     radial-gradient(ellipse at 15% 0%, #243e69 0%, transparent 55%),
@@ -105,7 +112,6 @@ html[lang="ar"] {
 
 html {
   -webkit-text-size-adjust: 100%;
-  scroll-behavior: smooth;
   scrollbar-color: #344766 #0b1220;
 }
 
@@ -281,7 +287,7 @@ main {
   font-size: 1.9rem;
   font-weight: 800;
   letter-spacing: 0.045em;
-  color: #fff;
+  color: var(--ink-strong);
 }
 
 .brand__tag {
@@ -340,7 +346,8 @@ main {
 }
 
 .lang-switch__select option {
-  color: #111827;
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .lang-switch::after {
@@ -383,7 +390,7 @@ main {
 
 .btn--ghost {
   color: #fff;
-  border-color: rgba(255,255,255,0.22);
+  border-color: var(--line-strong);
   background: rgba(255,255,255,0.04);
 }
 
@@ -394,7 +401,7 @@ main {
 }
 
 .btn--solid {
-  color: #09140c;
+  color: var(--on-brand);
   background: var(--brand);
   font-weight: 800;
 }
@@ -458,24 +465,11 @@ main {
   display: flex;
   align-items: stretch;
   overflow-x: auto;
-  overscroll-behavior-x: contain;
   scrollbar-width: none;
-  /* Garde l'élément focalisé hors de la zone de fondu lors du scroll clavier. */
-  scroll-padding-inline-end: 32px;
-  /* Indice de défilement : fondu discret sur le bord de débordement.
-     Le masque n'intercepte pas les clics et ne crée aucun débordement. */
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
 }
 
 .local-nav__inner::-webkit-scrollbar {
   display: none;
-}
-
-/* RTL : le contenu démarre à droite, le bord de débordement est à gauche. */
-html[dir="rtl"] .local-nav__inner {
-  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
 }
 
 .local-nav__list {
@@ -565,22 +559,11 @@ html[dir="rtl"] .local-nav__inner {
   align-items: center;
   gap: 26px;
   overflow-x: auto;
-  overscroll-behavior-x: contain;
   scrollbar-width: none;
-  scroll-padding-inline-end: 32px;
-  /* Indice de défilement : fondu discret sur le bord de débordement. */
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
 }
 
 .scores-ribbon__list::-webkit-scrollbar {
   display: none;
-}
-
-/* RTL : le bord de débordement est à gauche. */
-html[dir="rtl"] .scores-ribbon__list {
-  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
 }
 
 .score-pill {
@@ -925,8 +908,8 @@ html[dir="rtl"] .scores-ribbon__list {
   gap: 5px;
   padding: 4px 9px;
   border-radius: var(--radius-pill);
-  background: rgba(255,82,107,0.14);
-  color: #ff7184;
+  background: var(--live-soft);
+  color: var(--live-text);
   font-family: var(--font-display);
   font-size: 0.65rem;
   font-weight: 800;
@@ -1018,7 +1001,7 @@ html[dir="rtl"] .scores-ribbon__list {
 }
 
 .table tbody td {
-  color: #c6d0df;
+  color: var(--ink-table);
 }
 
 .table tbody tr {
@@ -1087,7 +1070,7 @@ html[dir="rtl"] .scores-ribbon__list {
    -------------------------------------------------------------------------- */
 .site-footer {
   border-top: 1px solid var(--line);
-  background: #080e19;
+  background: var(--footer-bg);
   color: var(--ink-2);
   font-size: var(--fs-sm);
 }
@@ -1183,6 +1166,14 @@ html[dir="rtl"] .scores-ribbon__list {
   }
 }
 
+/* 14b. RESPONSIVE — INTERMEDIATE (761–900px)
+   -------------------------------------------------------------------------- */
+@media (max-width: 900px) {
+  .standings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* 15. RESPONSIVE — MOBILE
    -------------------------------------------------------------------------- */
 @media (max-width: 760px) {
@@ -1211,22 +1202,11 @@ html[dir="rtl"] .scores-ribbon__list {
 
   .main-nav__list {
     overflow-x: auto;
-    overscroll-behavior-x: contain;
     scrollbar-width: none;
-    scroll-padding-inline-end: 32px;
-    /* Indice de défilement : fondu discret sur le bord de débordement. */
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
   }
 
   .main-nav__list::-webkit-scrollbar {
     display: none;
-  }
-
-  /* RTL : le bord de débordement est à gauche. */
-  html[dir="rtl"] .main-nav__list {
-    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
-    mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
   }
 
   .main-nav__link {
@@ -1322,6 +1302,23 @@ html[dir="rtl"] .scores-ribbon__list {
   }
 }
 
+/* 15b. NAV — indice de défilement horizontal
+   -------------------------------------------------------------------------- */
+@media (max-width: 760px) {
+  .local-nav__inner,
+  .main-nav__list {
+    padding-inline-end: 28px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+
+  html[dir="rtl"] .local-nav__inner,
+  html[dir="rtl"] .main-nav__list {
+    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+  }
+}
+
 /* 16. RESPONSIVE — SMALL PHONES
    -------------------------------------------------------------------------- */
 @media (max-width: 480px) {
@@ -1393,18 +1390,12 @@ html[dir="rtl"] .scores-ribbon__list {
     border-radius: var(--radius);
   }
 
-  /* Grille à 4 colonnes : dépend de .match-row__badge { display: none }
-     ci-dessous. Réactiver les badges imposerait de repasser à une grille
-     à 6 colonnes (badge + nom de chaque côté). */
   .match-row {
     grid-template-columns: 35px minmax(0, 1fr) 48px minmax(0, 1fr);
     min-height: 55px;
     padding-inline: 4px;
   }
 
-  /* Badges masqués : à 320px de viewport, garder des badges de 20px
-     laisserait ~59px de texte par nom (≈10 caractères à 12px), soit une
-     troncature excessive. La lisibilité des noms/scores prime ici. */
   .match-row__badge {
     display: none;
   }
@@ -1480,13 +1471,28 @@ html[dir="rtl"] .table {
 
 /* 18. ACCESSIBILITY
    -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Réduit seulement ce qui bouge en continu ou à grande amplitude. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+  .skeleton,
+  .dot-live {
+    animation: none;
+  }
+
+  .tile,
+  .tile__media img,
+  .btn {
+    transition: none;
+  }
+
+  .tile:hover,
+  .tile:hover .tile__media img,
+  .btn:active {
+    transform: none;
   }
 }

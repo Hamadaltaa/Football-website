@@ -8,6 +8,9 @@
 
 const BRAND = "Pitchside";
 
+/** [JS-18] Outils de debug exposés uniquement en local. */
+const IS_DEV_HOST = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+
 const API_CONFIG = {
   baseUrl:
     window.location.hostname === "localhost" ||
@@ -83,6 +86,11 @@ const I18N = {
     "footer.cookies": "Cookies", "footer.accessibility": "Accessibilité",
     "footer.aria": "Liens de pied de page",
     "api.invalidResponse": "Réponse invalide du serveur.",
+    "api.network": "Serveur injoignable. Vérifie ta connexion.",
+    "api.timeout": "Le serveur met trop de temps à répondre.",
+    "api.client": "Requête refusée par le serveur.",
+    "api.server": "Erreur du serveur. Réessaie dans un instant.",
+    "news.error": "Impossible de charger les actualités.",
   },
   en: {
     "meta.title": "Pitchside — Football: scores, news, standings",
@@ -125,6 +133,11 @@ const I18N = {
     "footer.cookies": "Cookies", "footer.accessibility": "Accessibility",
     "footer.aria": "Footer links",
     "api.invalidResponse": "Invalid server response.",
+    "api.network": "Server unreachable. Check your connection.",
+    "api.timeout": "The server is taking too long to respond.",
+    "api.client": "Request rejected by the server.",
+    "api.server": "Server error. Please try again shortly.",
+    "news.error": "Could not load the news.",
   },
   ar: {
     "meta.title": "بيتشسايد — كرة القدم: النتائج والأخبار والترتيب",
@@ -166,6 +179,11 @@ const I18N = {
     "footer.cookies": "ملفات الكوكيز", "footer.accessibility": "إمكانية الوصول",
     "footer.aria": "روابط التذييل",
     "api.invalidResponse": "استجابة غير صالحة من الخادم.",
+    "api.network": "تعذّر الوصول إلى الخادم. تحقق من اتصالك.",
+    "api.timeout": "الخادم بطيء في الاستجابة.",
+    "api.client": "رفض الخادم الطلب.",
+    "api.server": "خطأ في الخادم. أعد المحاولة بعد قليل.",
+    "news.error": "تعذّر تحميل الأخبار.",
   },
 };
 
@@ -182,6 +200,9 @@ const state = {
   data: { news: [], fixtures: [], standings: {} },
   loaded: { news: false, fixtures: false },
   fixturesError: false,
+  fixturesErrorKey: "api.invalidResponse",
+  newsError: false,
+  newsErrorKey: "api.invalidResponse",
   standingsLoadedCodes: new Set(),
   standingsLoading: new Set(),
   standingsObserver: null,
@@ -265,7 +286,7 @@ function rowToDate(row) {
     const converted = toCasablanca(row.timestamp * 1000);
     if (converted) return converted.date;
   }
-  return new Date().toISOString().slice(0, 10);
+  return toCasablanca(Date.now())?.date ?? new Date().toISOString().slice(0, 10);
 }
 
 /** [4] Normalise une valeur numérique (string, number, null) → number | null. */
@@ -279,24 +300,57 @@ function toNumber(value) {
    5. Couche API
    -------------------------------------------------------------------------- */
 
-async function apiGet(path) {
+class ApiError extends Error {
+  constructor(kind, status = null) {
+    super(kind);
+    this.name = "ApiError";
+    /** network | timeout | client | server | invalid */
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+/** [JS-6] Clé i18n adaptée au type d'erreur. */
+function apiErrorKey(error) {
+  switch (error?.kind) {
+    case "network": return "api.network";
+    case "timeout": return "api.timeout";
+    case "client": return "api.client";
+    case "server": return "api.server";
+    default: return "api.invalidResponse";
+  }
+}
+
+/** [JS-6][JS-7] fetch + lecture du corps sous le même timeout, erreurs typées. */
+async function requestText(url, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), API_CONFIG.timeoutMs);
   try {
-    const response = await fetch(`${API_CONFIG.baseUrl}${path}`, {
-      signal: controller.signal,
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) throw new Error(t("api.invalidResponse"));
+    const response = await fetch(url, { ...options, signal: controller.signal });
     const text = await response.text();
-    if (!text || !text.trim()) throw new Error(t("api.invalidResponse"));
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new Error(t("api.invalidResponse"));
-    }
+    return { response, text };
+  } catch (error) {
+    if (error?.name === "AbortError") throw new ApiError("timeout");
+    throw new ApiError("network");
   } finally {
     clearTimeout(timer);
+  }
+}
+
+function statusKind(status) {
+  return status >= 500 ? "server" : "client";
+}
+
+async function apiGet(path) {
+  const { response, text } = await requestText(`${API_CONFIG.baseUrl}${path}`, {
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new ApiError(statusKind(response.status), response.status);
+  if (!text || !text.trim()) throw new ApiError("invalid");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ApiError("invalid");
   }
 }
 
@@ -527,22 +581,15 @@ function adaptStandings(payload, code) {
 async function loadResource(key) {
   // Les actualités sont chargées depuis le fichier articles.json
   if (key === "news") {
-    const response = await fetch("./articles.json", {
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      throw new Error(
-        `Impossible de charger articles.json (${response.status})`
-      );
+    const { response, text } = await requestText("./articles.json", { cache: "no-store" });
+    if (!response.ok) throw new ApiError(statusKind(response.status), response.status);
+    let payload;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new ApiError("invalid");
     }
-
-    const payload = await response.json();
-
-    if (!payload || !Array.isArray(payload.items)) {
-      throw new Error("Format invalide dans articles.json");
-    }
-
+    if (!payload || !Array.isArray(payload.items)) throw new ApiError("invalid");
     return payload.items;
   }
 
@@ -623,13 +670,28 @@ function tileMarkup(item, { hero = false } = {}) {
     </article>`;
 }
 
+function newsErrorMarkup() {
+  return `
+    <p class="fixtures-card__state fixtures-card__state--error" style="grid-column:1/-1">
+      ${esc(t("news.error"))} ${esc(t(state.newsErrorKey))}
+      <button type="button" class="section__link" data-action="retry-news"
+              style="background:none;border:0;cursor:pointer;margin-inline-start:8px">
+        ${esc(t("fixtures.retry"))}
+      </button>
+    </p>`;
+}
+
 function renderNews() {
 
   const items = state.data.news ?? [];
   const grid = $("#news-grid");
   const latest = $("#latest-grid");
   if (!grid || !latest) return;
-  if (!items.length) { grid.innerHTML = ""; latest.innerHTML = ""; return; }
+  if (!items.length) {
+    grid.innerHTML = state.newsError ? newsErrorMarkup() : "";
+    latest.innerHTML = "";
+    return;
+  }
   const [hero, ...rest] = items;
   grid.innerHTML =
     tileMarkup(hero, { hero: true }) +
@@ -686,7 +748,7 @@ function matchRowMarkup(match) {
 function fixturesErrorMarkup() {
   return `
     <p class="fixtures-card__state fixtures-card__state--error">
-      ${esc(t("fixtures.error"))}
+      ${esc(t("fixtures.error"))} ${esc(t(state.fixturesErrorKey))}
       <button type="button" class="section__link" data-action="retry-fixtures"
               style="background:none;border:0;cursor:pointer;margin-inline-start:8px">
         ${esc(t("fixtures.retry"))}
@@ -906,7 +968,7 @@ function attemptStandingsLoad(code) {
     return;
   }
   clearStandingsRetry(code);
-  loadStanding(code).catch(() => {});
+  loadStanding(code).catch((error) => console.warn(`[standings:${code}]`, error));
 }
 
 /** [A][B] Observer resserré sur le viewport réel + reprise des cartes en échec. */
@@ -1063,6 +1125,7 @@ async function refreshFixtures({ silent = false } = {}) {
   } catch (error) {
     if (generation !== state.langGeneration) return;
     state.fixturesError = true;
+    state.fixturesErrorKey = apiErrorKey(error);
     renderFixtures();
     renderRibbon(); // [A] Masque immédiatement les pastilles LIVE obsolètes.
     console.warn("[fixtures]", error);
@@ -1070,17 +1133,19 @@ async function refreshFixtures({ silent = false } = {}) {
 }
 
 async function refreshNews({ silent = false } = {}) {
-  const generation = state.langGeneration;
   if (!silent && !state.loaded.news) showSkeletons();
   try {
+    // articles.json ne dépend pas de la langue : pas de garde de génération.
     const data = await loadResource("news");
-    if (generation !== state.langGeneration) return; // réponse obsolète après changement de langue
     state.data.news = data;
+    state.newsError = false;
     renderNews();
     state.loaded.news = true;
   } catch (error) {
-    if (generation !== state.langGeneration) return;
     console.warn("[news]", error);
+    state.newsError = true;
+    state.newsErrorKey = apiErrorKey(error);
+    renderNews();
   }
 }
 
@@ -1131,7 +1196,7 @@ function schedulePolling() {
   if (API_CONFIG.pollMs.standings >= 1000) {
     timers.standings = setInterval(() => {
       if (document.hidden) return;
-      refreshLoadedStandings().catch(() => {});
+      refreshLoadedStandings().catch((error) => console.warn("[standings] refresh", error));
     }, API_CONFIG.pollMs.standings);
   }
 }
@@ -1177,6 +1242,7 @@ function setLanguage(lang) {
   if (API_CONFIG.endpoints.fixtures) {
     refreshFixtures({ silent: true });
   }
+  if (!state.loaded.news) refreshNews({ silent: true });
 }
 
 /* --------------------------------------------------------------------------
@@ -1192,7 +1258,30 @@ function bindEvents() {
       state.loaded.fixtures = false;
       refreshFixtures();
     }
+    if (event.target.closest('[data-action="retry-news"]')) {
+      state.loaded.news = false;
+      state.newsError = false;
+      const grid = $("#news-grid");
+      if (grid) grid.innerHTML = "";
+      refreshNews();
+    }
   });
+
+  window.addEventListener("pagehide", teardown);
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    // Retour depuis le bfcache : on relance ce que teardown() a arrêté.
+    schedulePolling();
+    renderStandings();
+  });
+}
+
+/** [P2] Arrête timers et observers (fermeture d'onglet, bfcache). */
+function teardown() {
+  for (const key of Object.keys(timers)) clearInterval(timers[key]);
+  clearAllStandingsRetries();
+  state.standingsObserver?.disconnect();
+  state.standingsObserver = null;
 }
 
 let initialized = false;
@@ -1219,10 +1308,16 @@ async function init() {
   showSkeletons();
 
   // [A] Pas de préchargement automatique : l'IntersectionObserver s'en charge.
-  await Promise.all([refreshNews(), refreshFixtures(), refreshStandings()]);
+  // [P1] allSettled : un échec n'empêche ni les autres chargements ni le polling.
+  const results = await Promise.allSettled(
+    [refreshNews, refreshFixtures, refreshStandings].map((fn) => fn()),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") console.error("[init]", result.reason);
+  }
   schedulePolling();
 
-  window.__pitchside = {
+  if (IS_DEV_HOST) window.__pitchside = {
     state, API_CONFIG, I18N,
     verify: () => {
       const checks = [

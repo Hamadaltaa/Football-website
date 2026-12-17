@@ -67,7 +67,7 @@
     { "action": "fastapi-local_*", "resource": "*", "effect": "deny" },
 
     // ---- playwright : refusé globalement, seul l'agent tests peut l'activer ----
-    { "action": "playwright_*", "resource": "*", "effect": "allow" }
+    { "action": "playwright_*", "resource": "*", "effect": "deny" }
   ],
 
   // ============================================================
