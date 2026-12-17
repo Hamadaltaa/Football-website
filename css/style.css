@@ -1428,6 +1428,20 @@ main {
     font-size: 0.75rem;
   }
 
+    /* Classements : largeur fixe pour que les noms soient tronqués (…)
+     au lieu d'élargir le tableau et de décaler la page (surtout en RTL). */
+  .table {
+    table-layout: fixed;
+  }
+
+  .table .cell-pos {
+    width: 30px;
+  }
+
+  .table th:not(.cell-pos):not(.cell-team-col) {
+    width: 34px;
+  }
+
   .table .cell-team-col {
     width: auto;
   }
