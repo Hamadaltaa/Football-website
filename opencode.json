@@ -62,6 +62,7 @@
         { "action": "grep", "resource": "*", "effect": "allow" },
         { "action": "edit", "resource": "*", "effect": "deny" },
         { "action": "edit", "resource": "index.html", "effect": "allow" },
+        { "action": "edit", "resource": "privacy.html", "effect": "allow" },
         { "action": "edit", "resource": "css/*", "effect": "allow" },
         { "action": "edit", "resource": "js/*", "effect": "allow" },
         { "action": "edit", "resource": "articles.json", "effect": "allow" },
@@ -84,6 +85,8 @@
         { "action": "grep", "resource": "*", "effect": "allow" },
         { "action": "edit", "resource": "*", "effect": "deny" },
         { "action": "edit", "resource": "main.py", "effect": "allow" },
+        { "action": "edit", "resource": "auth.py", "effect": "allow" },
+        { "action": "edit", "resource": "db.py", "effect": "allow" },
         { "action": "edit", "resource": "requirements.txt", "effect": "allow" },
         { "action": "shell", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "python -m pytest*", "effect": "allow" },
@@ -117,6 +120,7 @@
     "reviewer": {
       "description": "Relecture en lecture seule : sécurité, bugs, mobile, RTL, messages d'erreur.",
       "mode": "subagent",
+      "model": "nvidia/qwen/qwen4-35b-a3b",
       "system": "Tu es le relecteur de Pitchside. Tu ne modifies rien. Cherche les clés API exposées, les bugs, les problèmes mobile et RTL, les messages d'erreur manquants, les logos ou photos interdits. Classe chaque problème en Bloquant ou Mineur, avec le fichier et la ligne.",
       "permissions": [
         { "action": "read", "resource": "*", "effect": "allow" },

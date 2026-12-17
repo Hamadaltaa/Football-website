@@ -106,6 +106,8 @@ const I18N = {
     "auth.email": "Adresse e-mail",
     "auth.password": "Mot de passe",
     "auth.passwordHint": "8 caractères minimum",
+    "auth.legal.prefix": "En créant un compte, tu acceptes la",
+    "auth.legal.link": "politique de confidentialité",
     "auth.submit.login": "Se connecter",
     "auth.submit.register": "Créer mon compte",
     "auth.submitting": "Envoi…",
@@ -175,6 +177,8 @@ const I18N = {
     "auth.email": "Email address",
     "auth.password": "Password",
     "auth.passwordHint": "8 characters minimum",
+    "auth.legal.prefix": "By creating an account, you agree to the",
+    "auth.legal.link": "privacy policy",
     "auth.submit.login": "Log in",
     "auth.submit.register": "Create my account",
     "auth.submitting": "Sending…",
@@ -243,6 +247,8 @@ const I18N = {
     "auth.email": "البريد الإلكتروني",
     "auth.password": "كلمة المرور",
     "auth.passwordHint": "8 أحرف على الأقل",
+    "auth.legal.prefix": "بإنشاء حساب، فإنك توافق على",
+    "auth.legal.link": "سياسة الخصوصية",
     "auth.submit.login": "دخول",
     "auth.submit.register": "إنشاء حسابي",
     "auth.submitting": "جارٍ الإرسال…",
@@ -504,6 +510,8 @@ function renderAuthModal() {
   const title = $("#auth-title");
   const submit = $("#auth-submit");
   const error = $("#auth-error");
+  const legal = $("#auth-legal");
+  if (legal) legal.hidden = tab !== "register";
   if (title) {
     title.textContent = t(tab === "register" ? "auth.title.register" : "auth.title.login");
   }

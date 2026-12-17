@@ -145,7 +145,7 @@
       <nav aria-label="Footer" data-i18n-aria="footer.aria">
         <ul class="site-footer__links">
           <li><a href="#" data-i18n="footer.about">À propos</a></li>
-          <li><a href="#" data-i18n="footer.privacy">Confidentialité</a></li>
+          <li><a href="./privacy.html" data-i18n="footer.privacy">Confidentialité</a></li>
           <li><a href="#" data-i18n="footer.cookies">Cookies</a></li>
           <li><a href="#" data-i18n="footer.accessibility">Accessibilité</a></li>
         </ul>
@@ -180,6 +180,10 @@
           <label for="auth-password" data-i18n="auth.password">Mot de passe</label>
           <input id="auth-password" type="password" maxlength="128" autocomplete="current-password">
         </div>
+        <p class="field__hint" id="auth-legal" hidden>
+          <span data-i18n="auth.legal.prefix">En créant un compte, tu acceptes la</span>
+          <a href="./privacy.html" target="_blank" rel="noopener" data-i18n="auth.legal.link">politique de confidentialité</a>.
+        </p>
         <p class="field__hint" id="auth-hint" data-i18n="auth.passwordHint" hidden>8 caractères minimum</p>
         <p class="form-error" id="auth-error" role="alert" hidden></p>
         <button type="submit" class="btn btn--solid" id="auth-submit"
