@@ -475,13 +475,54 @@ async def competitions():
 
 
 STATUS_LABELS = {
-    "fr": {"SCHEDULED":"À venir", "LIVE":"En direct", "IN_PLAY":"En cours", "PAUSED":"En pause", "FINISHED":"Terminé", "AET":"Terminé après prolongations", "PEN":"Terminé aux tirs au but", "POSTPONED":"Reporté", "SUSPENDED":"Suspendu", "CANCELLED":"Annulé", "ABANDONED":"Abandonné"},
-    "en": {"SCHEDULED":"Scheduled", "LIVE":"Live", "IN_PLAY":"In play", "PAUSED":"Paused", "FINISHED":"Finished", "AET":"After extra time", "PEN":"After penalties", "POSTPONED":"Postponed", "SUSPENDED":"Suspended", "CANCELLED":"Cancelled", "ABANDONED":"Abandoned"},
-    "ar": {"SCHEDULED":"مجدول", "LIVE":"مباشر", "IN_PLAY":"جاري", "PAUSED":"متوقف مؤقتاً", "FINISHED":"انتهى", "AET":"انتهى بعد الوقت الإضافي", "PEN":"انتهى بركلات الترجيح", "POSTPONED":"مؤجل", "SUSPENDED":"معلق", "CANCELLED":"ملغي", "ABANDONED":"ملغي"},
+    "fr": {
+        "SCHEDULED":"À venir", "TIMED":"Programmé", "NOT_STARTED":"À venir", "NS":"À venir",
+        "LIVE":"En direct", "IN_PLAY":"En cours", "1H":"En cours", "2H":"En cours",
+        "PAUSED":"En pause", "HT":"En pause", "BT":"En pause",
+        "FINISHED":"Terminé", "FT":"Terminé", "AET":"Terminé après prolongations", "PEN":"Terminé aux tirs au but",
+        "ET":"Prolongations", "P":"Tirs au but",
+        "POSTPONED":"Reporté", "PST":"Reporté",
+        "SUSPENDED":"Suspendu", "SUSP":"Suspendu",
+        "CANCELLED":"Annulé", "CANC":"Annulé",
+        "ABANDONED":"Abandonné", "ABD":"Abandonné",
+        "INTERRUPTED":"Interrompu", "INT":"Interrompu",
+        "AWARDED":"Attribué", "AWD":"Attribué",
+        "WALKOVER":"Forfait", "WO":"Forfait",
+    },
+    "en": {
+        "SCHEDULED":"Scheduled", "TIMED":"Scheduled", "NOT_STARTED":"Scheduled", "NS":"Scheduled",
+        "LIVE":"Live", "IN_PLAY":"In play", "1H":"In play", "2H":"In play",
+        "PAUSED":"Paused", "HT":"Paused", "BT":"Paused",
+        "FINISHED":"Finished", "FT":"Full-time", "AET":"After extra time", "PEN":"After penalties",
+        "ET":"Extra time", "P":"Penalty shootout",
+        "POSTPONED":"Postponed", "PST":"Postponed",
+        "SUSPENDED":"Suspended", "SUSP":"Suspended",
+        "CANCELLED":"Cancelled", "CANC":"Cancelled",
+        "ABANDONED":"Abandoned", "ABD":"Abandoned",
+        "INTERRUPTED":"Interrupted", "INT":"Interrupted",
+        "AWARDED":"Awarded", "AWD":"Awarded",
+        "WALKOVER":"Walkover", "WO":"Walkover",
+    },
+    "ar": {
+        "SCHEDULED":"مجدول", "TIMED":"مجدول", "NOT_STARTED":"مجدول", "NS":"مجدول",
+        "LIVE":"مباشر", "IN_PLAY":"جاري", "1H":"جاري", "2H":"جاري",
+        "PAUSED":"متوقف مؤقتاً", "HT":"متوقف مؤقتاً", "BT":"متوقف مؤقتاً",
+        "FINISHED":"انتهت", "FT":"انتهت", "AET":"انتهى بعد الوقت الإضافي", "PEN":"انتهى بركلات الترجيح",
+        "ET":"الوقت الإضافي", "P":"ركلات الترجيح",
+        "POSTPONED":"مؤجلة", "PST":"مؤجلة",
+        "SUSPENDED":"معلقة", "SUSP":"معلقة",
+        "CANCELLED":"ملغاة", "CANC":"ملغاة",
+        "ABANDONED":"متوقفة", "ABD":"متوقفة",
+        "INTERRUPTED":"متوقفة مؤقتاً", "INT":"متوقفة مؤقتاً",
+        "AWARDED":"محسومة", "AWD":"محسومة",
+        "WALKOVER":"انسحاب", "WO":"انسحاب",
+    },
 }
 
 def localized_status_label(status: str, lang: str) -> str:
-    return STATUS_LABELS.get(lang, STATUS_LABELS["fr"]).get(status, status)
+    labels = STATUS_LABELS.get(lang, STATUS_LABELS["fr"])
+    key = (status or "").strip().upper()
+    return labels.get(key, status)
 
 
 def _utc_date_to_timestamp(utc_date: str | None) -> int | None:

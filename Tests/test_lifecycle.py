@@ -126,6 +126,62 @@ def test_status_labels_follow_language():
     assert localized_status_label("FT", "ar") == "انتهت"
 
 
+def test_cancelled_and_abandoned_arabic_labels_are_distinct():
+    cancelled_ar = localized_status_label("CANCELLED", "ar")
+    abandoned_ar = localized_status_label("ABANDONED", "ar")
+
+    assert cancelled_ar != abandoned_ar, (
+        "CANCELLED et ABANDONED doivent avoir deux libellés arabes distincts "
+        f"(obtenu: {cancelled_ar!r} pour les deux)"
+    )
+    assert cancelled_ar == "ملغاة"
+    assert abandoned_ar == "متوقفة"
+
+    # Les codes courts API-Football doivent réutiliser les mêmes libellés.
+    assert localized_status_label("CANC", "ar") == cancelled_ar
+    assert localized_status_label("ABD", "ar") == abandoned_ar
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_ar"),
+    [
+        ("CANCELLED", "ملغاة"),
+        ("CANC", "ملغاة"),
+        ("ABANDONED", "متوقفة"),
+        ("ABD", "متوقفة"),
+        ("POSTPONED", "مؤجلة"),
+        ("PST", "مؤجلة"),
+        ("SUSPENDED", "معلقة"),
+        ("SUSP", "معلقة"),
+        ("INTERRUPTED", "متوقفة مؤقتاً"),
+        ("INT", "متوقفة مؤقتاً"),
+        ("FINISHED", "انتهت"),
+        ("FT", "انتهت"),
+    ],
+)
+def test_lifecycle_status_arabic_labels(status, expected_ar):
+    assert localized_status_label(status, "ar") == expected_ar
+
+
+SHORT_STATUS_CODES = [
+    "NS", "1H", "HT", "2H", "ET", "BT", "P", "FT",
+    "AET", "PEN", "PST", "CANC", "ABD", "AWD", "WO", "SUSP", "INT", "LIVE",
+]
+
+
+@pytest.mark.parametrize("lang", ["fr", "en", "ar"])
+@pytest.mark.parametrize("status", SHORT_STATUS_CODES)
+def test_short_status_codes_are_translated(status, lang):
+    label = localized_status_label(status, lang)
+
+    assert label, f"{status}/{lang} ne doit pas renvoyer un libellé vide"
+    assert label.strip(), f"{status}/{lang} ne doit pas renvoyer un libellé vide"
+    assert label != status, (
+        f"le code court {status!r} n'est pas traduit en {lang!r} "
+        f"(libellé renvoyé: {label!r})"
+    )
+
+
 @pytest.mark.asyncio
 async def test_metrics_increment_is_atomic():
     metrics = Metrics()
