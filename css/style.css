@@ -458,11 +458,24 @@ main {
   display: flex;
   align-items: stretch;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
+  /* Garde l'élément focalisé hors de la zone de fondu lors du scroll clavier. */
+  scroll-padding-inline-end: 32px;
+  /* Indice de défilement : fondu discret sur le bord de débordement.
+     Le masque n'intercepte pas les clics et ne crée aucun débordement. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
 }
 
 .local-nav__inner::-webkit-scrollbar {
   display: none;
+}
+
+/* RTL : le contenu démarre à droite, le bord de débordement est à gauche. */
+html[dir="rtl"] .local-nav__inner {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
 }
 
 .local-nav__list {
@@ -552,11 +565,22 @@ main {
   align-items: center;
   gap: 26px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
+  scroll-padding-inline-end: 32px;
+  /* Indice de défilement : fondu discret sur le bord de débordement. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
 }
 
 .scores-ribbon__list::-webkit-scrollbar {
   display: none;
+}
+
+/* RTL : le bord de débordement est à gauche. */
+html[dir="rtl"] .scores-ribbon__list {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
 }
 
 .score-pill {
@@ -1187,11 +1211,22 @@ main {
 
   .main-nav__list {
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
+    scroll-padding-inline-end: 32px;
+    /* Indice de défilement : fondu discret sur le bord de débordement. */
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
   }
 
   .main-nav__list::-webkit-scrollbar {
     display: none;
+  }
+
+  /* RTL : le bord de débordement est à gauche. */
+  html[dir="rtl"] .main-nav__list {
+    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
   }
 
   .main-nav__link {
@@ -1358,12 +1393,18 @@ main {
     border-radius: var(--radius);
   }
 
+  /* Grille à 4 colonnes : dépend de .match-row__badge { display: none }
+     ci-dessous. Réactiver les badges imposerait de repasser à une grille
+     à 6 colonnes (badge + nom de chaque côté). */
   .match-row {
     grid-template-columns: 35px minmax(0, 1fr) 48px minmax(0, 1fr);
     min-height: 55px;
     padding-inline: 4px;
   }
 
+  /* Badges masqués : à 320px de viewport, garder des badges de 20px
+     laisserait ~59px de texte par nom (≈10 caractères à 12px), soit une
+     troncature excessive. La lisibilité des noms/scores prime ici. */
   .match-row__badge {
     display: none;
   }

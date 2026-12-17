@@ -1,0 +1,118 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // ============================================================
+  // 1. Serveurs MCP
+  //    Seuls semantic-cache et context7 sont connectés au démarrage.
+  // ============================================================
+  "mcp": {
+    "servers": {
+      "semantic-cache": {
+  "type": "local",
+  "command": ["semantic-cache-mcp"],
+    "protocol": "2026-07-28",
+  "timeout": {
+    "startup": 30000
+  },
+  "disabled": false
+},
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:CONTEXT7_API_KEY}"
+        },
+        "disabled": false
+      },
+      "fastapi-local": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8000/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:FASTAPI_LOCAL_TOKEN}"
+        },
+        "disabled": true
+      },
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "-y", "@playwright/mcp"],
+        "disabled": false
+      }
+    }
+  },
+
+  // ============================================================
+  // 2. Permissions globales
+  //    Ordre des règles : deny large → allow ciblé.
+  //    La dernière règle qui matche l'emporte.
+  // ============================================================
+  "permissions": [
+    // ---- Désactiver les outils fichiers natifs ----
+    // Force tous les I/O fichiers à passer par semantic-cache.
+    { "action": "read",  "resource": "*", "effect": "deny" },
+    { "action": "edit",  "resource": "*", "effect": "deny" },
+    { "action": "write", "resource": "*", "effect": "deny" },
+
+    // ---- Refuser tous les outils MCP par défaut, puis autoriser au cas par cas ----
+    { "action": "*_*", "resource": "*", "effect": "deny" },
+
+    // ---- semantic-cache : autorisé globalement (seul point d'entrée fichier) ----
+    { "action": "semantic-cache_*", "resource": "*", "effect": "allow" },
+
+    // ---- context7 : refusé globalement, autorisé par agent ----
+    { "action": "context7_*", "resource": "*", "effect": "deny" },
+
+    // ---- fastapi-local : refusé globalement, autorisé par agent ----
+    { "action": "fastapi-local_*", "resource": "*", "effect": "deny" },
+
+    // ---- playwright : refusé globalement, seul l'agent tests peut l'activer ----
+    { "action": "playwright_*", "resource": "*", "effect": "allow" }
+  ],
+
+  // ============================================================
+  // 3. Surcharges de permissions par agent
+  //    Les règles d'agent s'ajoutent après les règles globales ;
+  //    la dernière règle qui matche l'emporte.
+  // ============================================================
+  "agents": {
+    "architecte": {
+      "permissions": [
+        { "action": "context7_*", "resource": "*", "effect": "allow" }
+      ]
+    },
+    "backend": {
+      "mode": "subagent",
+      "permissions": [
+        { "action": "context7_*", "resource": "*", "effect": "allow" },
+        { "action": "fastapi-local_*", "resource": "*", "effect": "allow" }
+      ]
+    },
+    "frontend": {
+      "mode": "subagent",
+      "permissions": [
+        { "action": "context7_*", "resource": "*", "effect": "allow" },
+        { "action": "fastapi-local_*", "resource": "*", "effect": "allow" }
+      ]
+    },
+    "reviewer": {
+      "mode": "subagent",
+      "permissions": [
+        { "action": "context7_*", "resource": "*", "effect": "allow" },
+        // Lecture seule stricte : blocage de tous les outils de mutation/suppression
+        { "action": "semantic-cache_write",      "resource": "*", "effect": "deny" },
+        { "action": "semantic-cache_edit",       "resource": "*", "effect": "deny" },
+        { "action": "semantic-cache_batch_edit", "resource": "*", "effect": "deny" },
+        { "action": "semantic-cache_delete",     "resource": "*", "effect": "deny" },
+        { "action": "semantic-cache_clear",      "resource": "*", "effect": "deny" }
+      ]
+    },
+    "tests": {
+      "mode": "subagent",
+      "permissions": [
+        { "action": "fastapi-local_*", "resource": "*", "effect": "allow" },
+        { "action": "playwright_*", "resource": "*", "effect": "allow" }
+      ]
+    }
+  }
+}
