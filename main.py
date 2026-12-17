@@ -28,8 +28,13 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+
+import auth
+import db
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(
@@ -341,11 +346,20 @@ async def _close_resources_after_task(
         logger.info("Ressources différées fermées après la fin du worker")
 
 
+async def _dispose_db_engine() -> None:
+    try:
+        db.dispose_engine()
+    except Exception:
+        logger.exception("Échec de la libération du moteur de base de données")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Initialise et ferme les ressources dans l'ordre inverse de création."""
     if not API_KEY and APP_ENV not in {"test", "development"}:
         raise RuntimeError("La variable FOOTBALL_DATA_API_KEY est absente.")
+    if APP_ENV not in {"test", "development"}:
+        auth.validate_jwt_configuration()
 
     resources = AsyncExitStack()
     await resources.__aenter__()
@@ -357,6 +371,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.metrics = Metrics()
 
     try:
+        try:
+            db.init_db()
+        except Exception:
+            db.dispose_engine()
+            raise
+        resources.push_async_callback(_dispose_db_engine)
+
         http_client = httpx.AsyncClient(
             base_url=API_BASE_URL,
             headers={"X-Auth-Token": API_KEY} if API_KEY else {},
@@ -414,9 +435,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+app.include_router(auth.router)
 
 
 @app.middleware("http")
@@ -438,6 +461,44 @@ async def request_logging(request: Request, call_next):
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+def _auth_validation_message(exc: RequestValidationError, path: str = "") -> str:
+    if path == "/api/auth/login" or path.rstrip("/").endswith("/login"):
+        return "Vérifie les champs du formulaire."
+    errors = exc.errors()
+    if not errors:
+        return "Les données fournies sont invalides."
+    first = errors[0]
+    location = first.get("loc", ())
+    field = next((part for part in reversed(location) if isinstance(part, str)), "")
+    error_type = str(first.get("type", ""))
+    if error_type in {"json_invalid", "json_decode"}:
+        return "Le corps de la requête est invalide."
+    if field == "email":
+        return "Adresse e-mail invalide."
+    if field == "password":
+        return "Le mot de passe doit contenir entre 8 et 128 caractères."
+    if field == "display_name":
+        return "Le pseudo doit contenir entre 2 et 30 caractères."
+    if error_type == "missing":
+        return "Un champ obligatoire est manquant."
+    return "Les données fournies sont invalides."
+
+
+@app.exception_handler(RequestValidationError)
+async def auth_request_validation_exception_handler(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/auth"):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": {
+                    "code": "VALIDATION",
+                    "message": _auth_validation_message(exc, request.url.path),
+                }
+            },
+        )
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.get("/")

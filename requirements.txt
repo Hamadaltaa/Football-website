@@ -1,2 +1,7 @@
 fastapi[standard]>=0.115,<1
 httpx>=0.27,<1
+sqlalchemy>=2
+psycopg[binary]>=3
+argon2-cffi
+pyjwt
+email-validator

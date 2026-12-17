@@ -47,8 +47,15 @@
               <option value="ar" lang="ar">العربية</option>
             </select>
           </div>
-          <a class="btn btn--ghost" href="#subscribe" data-i18n="actions.subscribe">S'abonner</a>
-          <a class="btn btn--solid" href="#login" data-i18n="actions.login">Connexion</a>
+          <button type="button" class="btn btn--ghost" id="btn-register"
+            data-action="auth-open" data-auth-tab="register" data-i18n="auth.register">Inscription</button>
+          <button type="button" class="btn btn--solid" id="btn-login"
+            data-action="auth-open" data-auth-tab="login" data-i18n="auth.login">Connexion</button>
+          <div class="auth-user" id="auth-user" hidden>
+            <span class="auth-user__name" id="auth-user-name"></span>
+            <button type="button" class="btn btn--ghost" id="btn-logout"
+              data-action="auth-logout" data-i18n="auth.logout">Déconnexion</button>
+          </div>
         </div>
       </div>
     </div>
@@ -147,6 +154,40 @@
   </footer>
 
   <!-- Script classique (defer) : fonctionne en ouverture directe file:// -->
+  <div class="modal" id="auth-modal" hidden>
+    <div class="modal__backdrop" data-action="auth-close"></div>
+    <div class="modal__dialog" role="dialog" aria-modal="true"
+         aria-labelledby="auth-title" tabindex="-1">
+      <button type="button" class="modal__close" data-action="auth-close"
+        data-i18n-aria="auth.close" aria-label="Fermer">&times;</button>
+      <h2 id="auth-title" data-i18n="auth.title.login">Connexion</h2>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" role="tab" id="auth-tab-login" data-auth-tab="login"
+          aria-selected="true" data-i18n="auth.login">Connexion</button>
+        <button type="button" role="tab" id="auth-tab-register" data-auth-tab="register"
+          aria-selected="false" data-i18n="auth.register">Inscription</button>
+      </div>
+      <form id="auth-form" novalidate>
+        <div class="field" id="field-name" hidden>
+          <label for="auth-name" data-i18n="auth.displayName">Nom affiché</label>
+          <input id="auth-name" type="text" maxlength="30" autocomplete="nickname">
+        </div>
+        <div class="field">
+          <label for="auth-email" data-i18n="auth.email">E-mail</label>
+          <input id="auth-email" type="email" maxlength="254" autocomplete="email">
+        </div>
+        <div class="field">
+          <label for="auth-password" data-i18n="auth.password">Mot de passe</label>
+          <input id="auth-password" type="password" maxlength="128" autocomplete="current-password">
+        </div>
+        <p class="field__hint" id="auth-hint" data-i18n="auth.passwordHint" hidden>8 caractères minimum</p>
+        <p class="form-error" id="auth-error" role="alert" hidden></p>
+        <button type="submit" class="btn btn--solid" id="auth-submit"
+          data-i18n="auth.submit.login">Se connecter</button>
+      </form>
+    </div>
+  </div>
+
   <script defer src="./js/app.js"></script>
 </body>
 </html>

@@ -164,6 +164,11 @@ button {
   border-radius: 4px;
 }
 
+/* L'attribut hidden l'emporte sur les display des composants (.btn etc.). */
+[hidden] {
+  display: none !important;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1160,10 +1165,6 @@ main {
   .standings-layout {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .brand-band__actions .btn--ghost {
-    display: none;
-  }
 }
 
 /* 14b. RESPONSIVE — INTERMEDIATE (761–900px)
@@ -1193,6 +1194,18 @@ main {
 
   .brand__tag {
     display: none;
+  }
+
+  /* Les deux boutons restent visibles : le bandeau peut passer sur deux
+     lignes plutôt que de créer un défilement horizontal (dès ~590px). */
+  .brand-band__inner {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .brand-band__actions {
+    margin-inline-start: auto;
+    flex-wrap: wrap;
   }
 
   .main-nav,
@@ -1343,7 +1356,15 @@ main {
     gap: 7px;
   }
 
-  .brand-band__actions .btn--solid {
+  /* Boutons Inscription / Connexion compacts mais toujours visibles. */
+  .brand-band__actions .btn {
+    min-height: 34px;
+    padding-inline: 10px;
+    font-size: var(--fs-xs);
+  }
+
+  /* Nom d'utilisateur masqué, bouton Déconnexion conservé. */
+  .auth-user__name {
     display: none;
   }
 
@@ -1508,5 +1529,205 @@ html[dir="rtl"] .table {
   .tile:hover .tile__media img,
   .btn:active {
     transform: none;
+  }
+}
+
+/* 19. AUTH / MODAL
+   -------------------------------------------------------------------------- */
+body.has-modal {
+  overflow: hidden;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--canvas);
+  opacity: 0.72;
+}
+
+.modal__dialog {
+  position: relative;
+  width: min(100% - 32px, 420px);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: var(--sp-6) var(--sp-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hover);
+}
+
+.modal__dialog h2 {
+  padding-inline-end: 44px;
+  font-size: var(--fs-lg);
+}
+
+.modal__close {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--fs-xl);
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.modal__close:hover {
+  color: var(--ink-strong);
+  background: var(--surface-2);
+}
+
+/* Onglets : deux demi-largeurs égaux, actif souligné en var(--brand),
+   dans l'esprit de .local-nav. */
+.auth-tabs {
+  display: flex;
+  gap: var(--sp-2);
+  margin-block: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.auth-tabs [role="tab"] {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 44px;
+  padding-inline: var(--sp-2);
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease);
+}
+
+.auth-tabs [role="tab"]:hover {
+  color: var(--ink-strong);
+}
+
+.auth-tabs [role="tab"][aria-selected="true"] {
+  color: var(--brand);
+}
+
+.auth-tabs [role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 12px;
+  inset-block-end: -1px;
+  height: 3px;
+  border-radius: 4px 4px 0 0;
+  background: var(--brand);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block-end: var(--sp-4);
+}
+
+.field label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.field input {
+  width: 100%;
+  min-height: 44px;
+  padding-inline: var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-strong);
+  font: inherit;
+  font-size: 1rem; /* ≥ 16px : évite le zoom automatique sur iOS */
+  transition: border-color var(--dur) var(--ease);
+}
+
+.field input:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+  border-color: var(--brand);
+}
+
+.field__hint {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+
+/* Saisie latine (e-mail, mot de passe) même lorsque la page est en arabe. */
+#auth-email,
+#auth-password {
+  direction: ltr;
+  text-align: start;
+}
+
+.form-error {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--live-soft);
+  color: var(--live-text);
+  font-size: var(--fs-sm);
+}
+
+#auth-submit {
+  width: 100%;
+}
+
+#auth-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Utilisateur connecté dans l'en-tête. */
+.auth-user {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.auth-user__name {
+  max-width: 14ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+}
+
+/* Ouverture courte de la modale, en opacité seulement. */
+@keyframes modal-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modal:not([hidden]) {
+  animation: modal-fade var(--dur) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal:not([hidden]) {
+    animation: none;
   }
 }

@@ -23,6 +23,12 @@ const API_CONFIG = {
     standings: "/api/standings/{comp}",
     news: null,
   },
+  /** Authentification (objet séparé, hors endpoints). */
+  auth: {
+    register: "/api/auth/register",
+    login: "/api/auth/login",
+    me: "/api/auth/me",
+  },
   /** [A] Grands championnats d'abord (ordre visuel = ordre de chargement). */
   standingsLeagues: ["PL", "FL1", "PD", "BL1", "SA"],
   pollMs: {
@@ -90,6 +96,28 @@ const I18N = {
     "api.timeout": "Le serveur met trop de temps à répondre.",
     "api.client": "Requête refusée par le serveur.",
     "api.server": "Erreur du serveur. Réessaie dans un instant.",
+    "auth.register": "Inscription",
+    "auth.login": "Connexion",
+    "auth.logout": "Déconnexion",
+    "auth.close": "Fermer",
+    "auth.title.login": "Connexion",
+    "auth.title.register": "Créer un compte",
+    "auth.displayName": "Pseudo (facultatif)",
+    "auth.email": "Adresse e-mail",
+    "auth.password": "Mot de passe",
+    "auth.passwordHint": "8 caractères minimum",
+    "auth.submit.login": "Se connecter",
+    "auth.submit.register": "Créer mon compte",
+    "auth.submitting": "Envoi…",
+    "auth.err.EMAIL_TAKEN": "Cette adresse e-mail est déjà utilisée.",
+    "auth.err.INVALID_CREDENTIALS": "E-mail ou mot de passe incorrect.",
+    "auth.err.TOKEN_INVALID": "Session expirée. Reconnecte-toi.",
+    "auth.err.RATE_LIMITED": "Trop de tentatives. Réessaie dans quelques minutes.",
+    "auth.err.VALIDATION": "Vérifie les champs du formulaire.",
+    "auth.err.emailInvalid": "Adresse e-mail invalide.",
+    "auth.err.passwordShort": "Le mot de passe doit contenir 8 caractères minimum.",
+    "auth.err.nameLength": "Le pseudo doit contenir entre 2 et 30 caractères.",
+    "auth.err.generic": "Une erreur est survenue. Réessaie.",
     "news.error": "Impossible de charger les actualités.",
   },
   en: {
@@ -137,6 +165,28 @@ const I18N = {
     "api.timeout": "The server is taking too long to respond.",
     "api.client": "Request rejected by the server.",
     "api.server": "Server error. Please try again shortly.",
+    "auth.register": "Sign up",
+    "auth.login": "Log in",
+    "auth.logout": "Log out",
+    "auth.close": "Close",
+    "auth.title.login": "Log in",
+    "auth.title.register": "Create an account",
+    "auth.displayName": "Nickname (optional)",
+    "auth.email": "Email address",
+    "auth.password": "Password",
+    "auth.passwordHint": "8 characters minimum",
+    "auth.submit.login": "Log in",
+    "auth.submit.register": "Create my account",
+    "auth.submitting": "Sending…",
+    "auth.err.EMAIL_TAKEN": "This email address is already in use.",
+    "auth.err.INVALID_CREDENTIALS": "Incorrect email or password.",
+    "auth.err.TOKEN_INVALID": "Session expired. Please log in again.",
+    "auth.err.RATE_LIMITED": "Too many attempts. Try again in a few minutes.",
+    "auth.err.VALIDATION": "Please check the form fields.",
+    "auth.err.emailInvalid": "Invalid email address.",
+    "auth.err.passwordShort": "The password must be at least 8 characters.",
+    "auth.err.nameLength": "The nickname must be between 2 and 30 characters.",
+    "auth.err.generic": "Something went wrong. Please try again.",
     "news.error": "Could not load the news.",
   },
   ar: {
@@ -183,6 +233,28 @@ const I18N = {
     "api.timeout": "الخادم بطيء في الاستجابة.",
     "api.client": "رفض الخادم الطلب.",
     "api.server": "خطأ في الخادم. أعد المحاولة بعد قليل.",
+    "auth.register": "إنشاء حساب",
+    "auth.login": "تسجيل الدخول",
+    "auth.logout": "تسجيل الخروج",
+    "auth.close": "إغلاق",
+    "auth.title.login": "تسجيل الدخول",
+    "auth.title.register": "إنشاء حساب",
+    "auth.displayName": "الاسم المستعار (اختياري)",
+    "auth.email": "البريد الإلكتروني",
+    "auth.password": "كلمة المرور",
+    "auth.passwordHint": "8 أحرف على الأقل",
+    "auth.submit.login": "دخول",
+    "auth.submit.register": "إنشاء حسابي",
+    "auth.submitting": "جارٍ الإرسال…",
+    "auth.err.EMAIL_TAKEN": "هذا البريد الإلكتروني مستخدم بالفعل.",
+    "auth.err.INVALID_CREDENTIALS": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    "auth.err.TOKEN_INVALID": "انتهت الجلسة. سجّل الدخول من جديد.",
+    "auth.err.RATE_LIMITED": "محاولات كثيرة جدًا. أعد المحاولة بعد دقائق.",
+    "auth.err.VALIDATION": "تحقق من حقول النموذج.",
+    "auth.err.emailInvalid": "بريد إلكتروني غير صالح.",
+    "auth.err.passwordShort": "يجب أن تحتوي كلمة المرور على 8 أحرف على الأقل.",
+    "auth.err.nameLength": "يجب أن يكون الاسم المستعار بين 2 و30 حرفًا.",
+    "auth.err.generic": "حدث خطأ. أعد المحاولة.",
     "news.error": "تعذّر تحميل الأخبار.",
   },
 };
@@ -216,7 +288,22 @@ const state = {
   standingsVisible: new Set(),
   /** [Changement de langue] Compteur pour ignorer les réponses obsolètes. */
   langGeneration: 0,
+  /** Auth : jamais de mot de passe dans state. */
+  auth: { user: null, tab: "login", busy: false, errorKey: null },
 };
+
+const TOKEN_KEY = "pitchside.token";
+
+function getToken() {
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+}
+
+function setToken(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* stockage indisponible : session non persistée */ }
+}
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -301,12 +388,14 @@ function toNumber(value) {
    -------------------------------------------------------------------------- */
 
 class ApiError extends Error {
-  constructor(kind, status = null) {
+  constructor(kind, status = null, code = null) {
     super(kind);
     this.name = "ApiError";
     /** network | timeout | client | server | invalid */
     this.kind = kind;
     this.status = status;
+    /** Code métier d'erreur (auth) : EMAIL_TAKEN, INVALID_CREDENTIALS, ... */
+    this.code = code;
   }
 }
 
@@ -341,17 +430,273 @@ function statusKind(status) {
   return status >= 500 ? "server" : "client";
 }
 
-async function apiGet(path) {
+/** Extrait le code métier d'une réponse d'erreur FastAPI.
+ *  {"detail": {"code","message"}} → code ; {"detail": [ ... ]} (422) → VALIDATION. */
+function extractErrorCode(text) {
+  if (!text || !text.trim()) return null;
+  try {
+    const body = JSON.parse(text);
+    const detail = body?.detail;
+    if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+      return typeof detail.code === "string" ? detail.code : null;
+    }
+    if (Array.isArray(detail)) return "VALIDATION";
+    return null;
+  } catch {
+    return null; // corps non JSON : jamais planter
+  }
+}
+
+/** Requête JSON authentifiable (même timeout que requestText).
+ *  Le jeton n'est jamais mis dans l'URL, uniquement dans l'en-tête Authorization. */
+async function apiRequest(path, { method = "GET", body = null, token = null } = {}) {
+  const headers = { Accept: "application/json" };
+  if (body !== null) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
   const { response, text } = await requestText(`${API_CONFIG.baseUrl}${path}`, {
-    headers: { Accept: "application/json" },
+    method,
+    headers,
+    body: body !== null ? JSON.stringify(body) : undefined,
   });
-  if (!response.ok) throw new ApiError(statusKind(response.status), response.status);
+  if (!response.ok) {
+    throw new ApiError(statusKind(response.status), response.status, extractErrorCode(text));
+  }
   if (!text || !text.trim()) throw new ApiError("invalid");
   try {
     return JSON.parse(text);
   } catch {
     throw new ApiError("invalid");
   }
+}
+
+async function apiGet(path) {
+  return apiRequest(path);
+}
+
+/* --------------------------------------------------------------------------
+   5bis. Authentification
+   -------------------------------------------------------------------------- */
+
+/** Nom affiché : display_name, sinon la partie locale de l'e-mail. */
+function authDisplayName(user) {
+  if (!user) return "";
+  if (user.display_name) return String(user.display_name);
+  return String(user.email ?? "").split("@")[0] ?? "";
+}
+
+/** En-tête : boutons inscription/connexion vs bloc utilisateur connecté. */
+function renderAuthHeader() {
+  const user = state.auth.user;
+  const register = $("#btn-register");
+  const login = $("#btn-login");
+  const box = $("#auth-user");
+  const name = $("#auth-user-name");
+  if (register) register.hidden = !!user;
+  if (login) login.hidden = !!user;
+  if (box) box.hidden = !user;
+  if (name) name.textContent = user ? authDisplayName(user) : "";
+}
+
+/** Réapplique titres, bouton, indice et erreur de la modale (langue + onglet).
+ *  L'erreur est stockée sous forme de clé, jamais de texte traduit. */
+function renderAuthModal() {
+  const { tab, errorKey } = state.auth;
+  const title = $("#auth-title");
+  const submit = $("#auth-submit");
+  const error = $("#auth-error");
+  if (title) {
+    title.textContent = t(tab === "register" ? "auth.title.register" : "auth.title.login");
+  }
+  if (submit) {
+    submit.textContent = t(tab === "register" ? "auth.submit.register" : "auth.submit.login");
+  }
+  document.querySelectorAll(".auth-tabs [data-auth-tab]").forEach((node) => {
+    node.setAttribute("aria-selected", String(node.dataset.authTab === tab));
+  });
+  if (error) {
+    if (errorKey) {
+      error.textContent = t(errorKey);
+      error.hidden = false;
+    } else {
+      error.textContent = "";
+      error.hidden = true;
+    }
+  }
+}
+
+function showAuthError(key) {
+  state.auth.errorKey = key;
+  renderAuthModal();
+}
+
+let authLastFocused = null;
+
+/** Ouvre la modale sur l'onglet demandé, focus sur le premier champ. */
+function authModalOpen(tab = "login") {
+  const modal = $("#auth-modal");
+  if (!modal) return;
+  state.auth.tab = tab === "register" ? "register" : "login";
+  state.auth.errorKey = null;
+  // Garde : ne pas réinitialiser le point de retour si la modale est déjà ouverte.
+  if (modal.hidden) authLastFocused = document.activeElement;
+  const isRegister = state.auth.tab === "register";
+  const nameField = $("#field-name");
+  const hint = $("#auth-hint");
+  const password = $("#auth-password");
+  if (nameField) nameField.hidden = !isRegister;
+  if (hint) hint.hidden = !isRegister;
+  if (password) password.autocomplete = isRegister ? "new-password" : "current-password";
+  renderAuthModal();
+  modal.hidden = false;
+  document.body.classList.add("has-modal");
+  const first = isRegister ? $("#auth-name") : $("#auth-email");
+  (first || $(".modal__dialog"))?.focus();
+}
+
+/** Rend le focus au déclencheur s'il est encore valide ; sinon repli sur un
+ *  contrôle visible de l'en-tête, à défaut sur le corps du document. */
+function authRestoreFocus() {
+  const el = authLastFocused;
+  if (el && typeof el.focus === "function"
+      && document.contains(el) && !el.hidden && el.disabled !== true) {
+    el.focus();
+    return;
+  }
+  const fallback = ["btn-logout", "btn-login", "btn-register"]
+    .map((id) => document.getElementById(id))
+    .find((node) => node && !node.hidden && node.getClientRects().length > 0);
+  if (fallback) fallback.focus();
+  else document.body.focus();
+}
+
+function authModalClose() {
+  const modal = $("#auth-modal");
+  if (!modal || modal.hidden) return;
+  modal.hidden = true;
+  document.body.classList.remove("has-modal");
+  state.auth.errorKey = null;
+  renderAuthModal();
+  // Hygiène : ne jamais laisser le mot de passe dans le champ (fermeture manuelle aussi).
+  const passwordInput = $("#auth-password");
+  if (passwordInput) passwordInput.value = "";
+  authRestoreFocus();
+  authLastFocused = null;
+}
+
+/** Bascule d'onglet dans la modale (aria-selected, champs, autocomplete). */
+function switchAuthTab(tab) {
+  state.auth.tab = tab === "register" ? "register" : "login";
+  state.auth.errorKey = null;
+  const isRegister = state.auth.tab === "register";
+  const nameField = $("#field-name");
+  const hint = $("#auth-hint");
+  const password = $("#auth-password");
+  if (nameField) nameField.hidden = !isRegister;
+  if (hint) hint.hidden = !isRegister;
+  if (password) password.autocomplete = isRegister ? "new-password" : "current-password";
+  renderAuthModal();
+}
+
+/** Éléments focusables visibles de la modale (piège de focus). */
+function authFocusables() {
+  const dialog = $(".modal__dialog");
+  if (!dialog) return [];
+  const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  // offsetParent est null pour les éléments position: fixed → getClientRects().
+  return [...dialog.querySelectorAll(selector)].filter(
+    (node) =>
+      !node.hidden &&
+      node.disabled !== true &&
+      !node.closest("[hidden]") &&
+      node.getClientRects().length > 0,
+  );
+}
+
+/** Soumission du formulaire : pas de double envoi, validation client, jamais de
+ *  mot de passe ni de jeton dans les logs ; le mot de passe est vidé après succès. */
+async function handleAuthSubmit(event) {
+  event.preventDefault();
+  if (state.auth.busy) return;
+  const isRegister = state.auth.tab === "register";
+  const email = ($("#auth-email")?.value ?? "").trim();
+  const password = $("#auth-password")?.value ?? "";
+  const name = ($("#auth-name")?.value ?? "").trim();
+
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  if (!emailOk) { showAuthError("auth.err.emailInvalid"); return; }
+  // Contrainte 8–128 uniquement à l'inscription ; en login le backend tranche (INVALID_CREDENTIALS).
+  if (isRegister && (password.length < 8 || password.length > 128)) {
+    showAuthError("auth.err.passwordShort");
+    return;
+  }
+  if (isRegister && name && (name.length < 2 || name.length > 30)) {
+    showAuthError("auth.err.nameLength");
+    return;
+  }
+
+  state.auth.busy = true;
+  state.auth.errorKey = null;
+  renderAuthModal();
+  const submit = $("#auth-submit");
+  if (submit) { submit.disabled = true; submit.textContent = t("auth.submitting"); }
+
+  try {
+    const path = isRegister ? API_CONFIG.auth.register : API_CONFIG.auth.login;
+    const body = isRegister
+      ? (name ? { email, password, display_name: name } : { email, password })
+      : { email, password };
+    const data = await apiRequest(path, { method: "POST", body });
+    setToken(data?.access_token ?? null);
+    state.auth.user = data?.user ?? null;
+    renderAuthHeader();
+    const passwordInput = $("#auth-password");
+    if (passwordInput) passwordInput.value = "";
+    authModalClose();
+  } catch (error) {
+    let key;
+    if (error instanceof ApiError && (error.kind === "network" || error.kind === "timeout")) {
+      key = apiErrorKey(error); // réseau/timeout → clés api.*
+    } else if (error instanceof ApiError) {
+      const candidate = error.code ? `auth.err.${error.code}` : null;
+      key = candidate && I18N.en[candidate] ? candidate : "auth.err.generic";
+    } else {
+      key = apiErrorKey(error);
+    }
+    showAuthError(key);
+  } finally {
+    state.auth.busy = false;
+    const btn = $("#auth-submit");
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = t(state.auth.tab === "register" ? "auth.submit.register" : "auth.submit.login");
+    }
+  }
+}
+
+function handleAuthLogout() {
+  setToken(null);
+  state.auth.user = null;
+  renderAuthHeader();
+}
+
+/** Au démarrage : si un jeton existe, on valide via /me.
+ *  401 → jeton supprimé ; erreur réseau/timeout → jeton conservé, pas de message. */
+async function restoreAuthSession() {
+  const token = getToken();
+  if (!token) return;
+  try {
+    const data = await apiRequest(API_CONFIG.auth.me, { token });
+    // Course : si l'utilisateur s'est connecté/déconnecté entre-temps, on ignore tout.
+    if (getToken() !== token) return;
+    state.auth.user = data?.user ?? null;
+    if (!state.auth.user) setToken(null);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401 && getToken() === token) {
+      setToken(null);
+    }
+    if (getToken() !== token) return;
+  }
+  renderAuthHeader();
 }
 
 /** [3] Statuts distincts, plus de confusion cancelled/abandoned/suspended/postponed. */
@@ -1237,6 +1582,7 @@ function setLanguage(lang) {
   try { localStorage.setItem(STORAGE_KEY, lang); } catch { /* ignore */ }
 
   applyStaticI18n();
+  renderAuthModal(); // après applyStaticI18n : réappliquer les textes de la modale
   renderAll();
 
   if (API_CONFIG.endpoints.fixtures) {
@@ -1264,6 +1610,54 @@ function bindEvents() {
       const grid = $("#news-grid");
       if (grid) grid.innerHTML = "";
       refreshNews();
+    }
+    if (event.target.closest('[data-action="auth-open"]')) {
+      const trigger = event.target.closest('[data-action="auth-open"]');
+      authModalOpen(trigger?.dataset.authTab || "login");
+    }
+    if (event.target.closest('[data-action="auth-close"]')) {
+      authModalClose();
+    }
+    if (event.target.closest('[data-action="auth-logout"]')) {
+      handleAuthLogout();
+    }
+    const tabButton = event.target.closest(".auth-tabs [data-auth-tab]");
+    if (tabButton) switchAuthTab(tabButton.dataset.authTab);
+  });
+
+  $("#auth-form")?.addEventListener("submit", handleAuthSubmit);
+
+  document.addEventListener("keydown", (event) => {
+    const modal = $("#auth-modal");
+    if (!modal || modal.hidden) return;
+    if (event.key === "Escape") {
+      authModalClose();
+      return;
+    }
+    if (event.key === "Tab") {
+      // Piège de focus : Tab boucle dans la modale.
+      const focusables = authFocusables();
+      if (focusables.length === 0) {
+        event.preventDefault();
+        $(".modal__dialog")?.focus();
+        return;
+      }
+      const active = document.activeElement;
+      if (!focusables.includes(active)) {
+        // Le focus est ailleurs (ex. le dialog lui-même) → premier/dernier.
+        event.preventDefault();
+        (event.shiftKey ? focusables[focusables.length - 1] : focusables[0]).focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
   });
 
@@ -1305,6 +1699,8 @@ async function init() {
   applyStaticI18n();
 
   bindEvents();
+  renderAuthHeader();
+  restoreAuthSession();
   showSkeletons();
 
   // [A] Pas de préchargement automatique : l'IntersectionObserver s'en charge.
