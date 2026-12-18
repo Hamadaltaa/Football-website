@@ -10,13 +10,16 @@ Variables d'environnement :
   API_MIN_INTERVAL       Intervalle minimum entre appels API (défaut 7.0 s)
   CACHE_TTL_FIXTURES     Cache des matchs (défaut 60 s)
   CACHE_TTL_STANDINGS    Cache des classements (défaut 21600 s)
+  METRICS_TOKEN          Jeton attendu dans l'en-tête X-Metrics-Token pour GET /metrics.
+                         Si absent ou vide, /metrics répond 404 (route non exposée).
 
-Ce fichier n'embarque aucune clé secrète. Configure FOOTBALL_DATA_API_KEY dans Railway.
+Ce fichier n'embarque aucune clé secrète. Configure FOOTBALL_DATA_API_KEY et METRICS_TOKEN dans Railway.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import os
 import time
@@ -529,9 +532,27 @@ async def health(request: Request):
     }
 
 
+def _metrics_access_granted(request: Request) -> bool:
+    """Vérifie X-Metrics-Token en temps constant. Aucune valeur de jeton n'est journalisée."""
+    expected = os.getenv("METRICS_TOKEN", "").strip()
+    if not expected:
+        return False
+    provided = request.headers.get("x-metrics-token", "")
+    if not provided:
+        return False
+    try:
+        return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+    except (TypeError, ValueError):
+        return False
+
+
 @app.get("/metrics")
 async def metrics(request: Request):
-    """Métriques applicatives simples; endpoint à restreindre si exposé publiquement."""
+    """Métriques applicatives, protégées par l'en-tête X-Metrics-Token (METRICS_TOKEN)."""
+    if not _metrics_access_granted(request):
+        # Réponse identique à une route inexistante : on ne révèle pas l'existence de /metrics.
+        logger.debug("metrics access denied path=/metrics")
+        raise HTTPException(status_code=404, detail="Not Found")
     data = await request.app.state.metrics.snapshot()
     data["cache_entries"] = await request.app.state.cache.size()
     data["uptime_seconds"] = round(
