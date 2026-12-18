@@ -108,11 +108,26 @@
       <h2 id="top-stories-title" class="section__title visually-hidden" data-i18n="sections.topStories">À la une</h2>
       <div class="tiles-grid" id="news-grid"></div>
     </section>
-
+    <section class="section" id="favorites" aria-labelledby="favorites-title">
+      <div class="section__head">
+        <h2 id="favorites-title" class="section__title"
+            data-i18n="sections.favorites">Mes favoris</h2>
+      </div>
+      <div class="favorites-card">
+        <p class="favorites-card__empty" id="favorites-empty"
+           data-i18n="favorites.empty">Ajoute une équipe ou une compétition avec
+           l'étoile dans les classements.</p>
+        <ul class="favorites-list" id="favorites-list" role="list"></ul>
+        <p class="favorites-card__note" id="favorites-note"></p>
+      </div>
+    </section>
     <!-- Scores & Matchs -->
     <section class="section" id="scores" aria-labelledby="fixtures-title">
       <div class="section__head">
         <h2 id="fixtures-title" class="section__title" data-i18n="sections.fixtures">Scores &amp; Matchs</h2>
+        <button type="button" class="chip-toggle" id="fixtures-filter"
+          data-action="toggle-favorites-filter" aria-pressed="false" hidden
+          data-i18n="favorites.filter">Mes favoris seulement</button>
         <a class="section__link" href="#" data-i18n="sections.allScores">Tous les scores</a>
       </div>
       <div class="fixtures-card" id="fixtures" aria-live="polite"></div>

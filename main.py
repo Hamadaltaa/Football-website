@@ -35,6 +35,7 @@ from fastapi.responses import JSONResponse
 
 import auth
 import db
+import favorites
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(
@@ -435,11 +436,12 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["*"],
 )
 
 app.include_router(auth.router)
+app.include_router(favorites.router)
 
 
 @app.middleware("http")
@@ -488,13 +490,24 @@ def _auth_validation_message(exc: RequestValidationError, path: str = "") -> str
 
 @app.exception_handler(RequestValidationError)
 async def auth_request_validation_exception_handler(request: Request, exc: RequestValidationError):
-    if request.url.path.startswith("/api/auth"):
+    path = request.url.path
+    if path.startswith("/api/auth"):
         return JSONResponse(
             status_code=422,
             content={
                 "detail": {
                     "code": "VALIDATION",
-                    "message": _auth_validation_message(exc, request.url.path),
+                    "message": _auth_validation_message(exc, path),
+                }
+            },
+        )
+    if path == "/api/favorites" or path.startswith("/api/favorites/"):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": {
+                    "code": "VALIDATION",
+                    "message": "Vérifie les favoris envoyés.",
                 }
             },
         )
@@ -596,9 +609,31 @@ def _utc_date_to_timestamp(utc_date: str | None) -> int | None:
         return None
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    """Sous-objet JSON sûr: dict vide si absent ou malformé."""
+    return value if isinstance(value, dict) else {}
+
+
+def _team_id(team: Any) -> int | None:
+    """Identifiant numérique d'équipe, None si absent ou malformé."""
+    if not isinstance(team, dict):
+        return None
+    value = team.get("id")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
 def normalize_fixture(item: dict[str, Any], lang: str = "fr") -> dict[str, Any]:
-    home_team = item.get("homeTeam") or {}
-    away_team = item.get("awayTeam") or {}
+    home_team = _as_dict(item.get("homeTeam"))
+    away_team = _as_dict(item.get("awayTeam"))
     competition = item.get("competition") or {}
     score = item.get("score") or {}
     full_time = score.get("fullTime") or {}
@@ -621,6 +656,8 @@ def normalize_fixture(item: dict[str, Any], lang: str = "fr") -> dict[str, Any]:
         "away_team": away_team.get("name"),
         "home_logo": home_team.get("crest"),
         "away_logo": away_team.get("crest"),
+        "home_team_id": _team_id(home_team),
+        "away_team_id": _team_id(away_team),
         "home_score": full_time.get("home"),
         "away_score": full_time.get("away"),
         "status": status,
@@ -727,12 +764,13 @@ async def standings(
 
     rows = []
     for item in total_table.get("table", []):
-        team = item.get("team") or {}
+        team = _as_dict(item.get("team"))
 
         rows.append({
             "position": item.get("position"),
             "team": team.get("name"),
             "team_logo": team.get("crest"),
+            "team_id": _team_id(team),
             "played": item.get("playedGames"),
             "won": item.get("won"),
             "draw": item.get("draw"),

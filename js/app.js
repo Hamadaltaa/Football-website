@@ -120,6 +120,14 @@ const I18N = {
     "auth.err.passwordShort": "Le mot de passe doit contenir 8 caractères minimum.",
     "auth.err.nameLength": "Le pseudo doit contenir entre 2 et 30 caractères.",
     "auth.err.generic": "Une erreur est survenue. Réessaie.",
+    "sections.favorites": "Mes favoris",
+    "favorites.empty": "Ajoute une équipe ou une compétition avec l'étoile dans les classements.",
+    "favorites.filter": "Mes favoris seulement",
+    "favorites.toggle": "Favori",
+    "favorites.remove": "Retirer des favoris",
+    "favorites.noneMatch": "Aucun match pour tes favoris.",
+    "favorites.note.local": "Enregistrés sur cet appareil uniquement.",
+    "favorites.limit": "Limite de favoris atteinte.",
     "news.error": "Impossible de charger les actualités.",
   },
   en: {
@@ -191,6 +199,14 @@ const I18N = {
     "auth.err.passwordShort": "The password must be at least 8 characters.",
     "auth.err.nameLength": "The nickname must be between 2 and 30 characters.",
     "auth.err.generic": "Something went wrong. Please try again.",
+    "sections.favorites": "My favourites",
+    "favorites.empty": "Add a team or a competition with the star in the tables.",
+    "favorites.filter": "My favourites only",
+    "favorites.toggle": "Favourite",
+    "favorites.remove": "Remove from favourites",
+    "favorites.noneMatch": "No matches for your favourites.",
+    "favorites.note.local": "Saved on this device only.",
+    "favorites.limit": "Favourites limit reached.",
     "news.error": "Could not load the news.",
   },
   ar: {
@@ -261,6 +277,14 @@ const I18N = {
     "auth.err.passwordShort": "يجب أن تحتوي كلمة المرور على 8 أحرف على الأقل.",
     "auth.err.nameLength": "يجب أن يكون الاسم المستعار بين 2 و30 حرفًا.",
     "auth.err.generic": "حدث خطأ. أعد المحاولة.",
+    "sections.favorites": "مفضلتي",
+    "favorites.empty": "أضف فريقاً أو مسابقة بالنجمة في جدول الترتيب.",
+    "favorites.filter": "مفضلتي فقط",
+    "favorites.toggle": "مفضلة",
+    "favorites.remove": "إزالة من المفضلة",
+    "favorites.noneMatch": "لا توجد مباريات لمفضلتك.",
+    "favorites.note.local": "محفوظة على هذا الجهاز فقط.",
+    "favorites.limit": "تم بلوغ الحد الأقصى للمفضلة.",
     "news.error": "تعذّر تحميل الأخبار.",
   },
 };
@@ -296,6 +320,11 @@ const state = {
   langGeneration: 0,
   /** Auth : jamais de mot de passe dans state. */
   auth: { user: null, tab: "login", busy: false, errorKey: null },
+  /** Favoris locaux (équipes + compétitions), sans compte. */
+  favorites: { teams: [], competitions: [] },
+  favoritesNoteKey: "favorites.note.local",
+  /** Filtre « Mes favoris seulement » sur la liste des matchs. */
+  favoritesOnly: false,
 };
 
 const TOKEN_KEY = "pitchside.token";
@@ -855,6 +884,9 @@ function adaptScores(payload) {
       minute,
       statusLabel: parsed.label,
       competition: row.competition,
+      competitionCode: row.competition_code ?? null,
+      homeId: toNumber(row.home_team_id),
+      awayId: toNumber(row.away_team_id),
       home: {
         name: row.home_team,
         short: teamShort(row.home_team),
@@ -914,6 +946,7 @@ function adaptStandings(payload, code) {
         ga,
         gd,
         pts: toNumber(row.points) ?? toNumber(row.pts) ?? 0,
+        teamId: toNumber(row.team_id),
       };
     })
     .sort((a, b) => a.pos - b.pos);
@@ -924,6 +957,246 @@ function adaptStandings(payload, code) {
     season: payload?.season ?? 2024,
     rows,
   };
+}
+
+/* --------------------------------------------------------------------------
+   5bis. Favoris locaux (équipes + compétitions, stockage appareil, sans compte)
+   -------------------------------------------------------------------------- */
+
+const FAVORITES_KEY = "pitchside.favorites";
+const FAVORITE_TEAM_LIMIT = 30;
+const FAVORITE_COMPETITION_LIMIT = 20;
+const FAVORITE_COMP_RE = /^[A-Z0-9]{2,4}$/;
+
+/** Valide un id d'équipe : entier >= 1. Renvoie le nombre, sinon null. */
+function validTeamId(value) {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+/** Valide un nom d'équipe : 1 à 80 caractères après trim. */
+function validTeamName(value) {
+  const trimmed = String(value ?? "").trim();
+  if (trimmed.length < 1 || trimmed.length > 80) return null;
+  return trimmed;
+}
+
+/** Valide un code de compétition : /^[A-Z0-9]{2,4}$/. */
+function validCompCode(value) {
+  return typeof value === "string" && FAVORITE_COMP_RE.test(value) ? value : null;
+}
+
+/**
+ * Lit localStorage et nettoie : tout ce qui ne respecte pas le contrat est
+ * ignoré (JSON invalide, mauvais types, doublons, dépassement de limites).
+ * Ne plante jamais ; en cas d'échec de lecture, listes vides.
+ */
+function loadFavorites() {
+  const clean = { teams: [], competitions: [] };
+  let raw = null;
+  try {
+    raw = localStorage.getItem(FAVORITES_KEY);
+  } catch {
+    raw = null;
+  }
+
+  let parsed = null;
+  if (raw !== null && raw !== undefined) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    if (Array.isArray(parsed.teams)) {
+      const seen = new Set();
+      for (const item of parsed.teams) {
+        if (clean.teams.length >= FAVORITE_TEAM_LIMIT) break;
+        if (!item || typeof item !== "object") continue;
+        const id = validTeamId(item.id);
+        const name = validTeamName(item.name);
+        if (id === null || name === null || seen.has(id)) continue;
+        seen.add(id);
+        clean.teams.push({ id, name });
+      }
+    }
+    if (Array.isArray(parsed.competitions)) {
+      const seen = new Set();
+      for (const item of parsed.competitions) {
+        if (clean.competitions.length >= FAVORITE_COMPETITION_LIMIT) break;
+        const code = validCompCode(item);
+        if (code === null || seen.has(code)) continue;
+        seen.add(code);
+        clean.competitions.push(code);
+      }
+    }
+  }
+
+  state.favorites = clean;
+  return state.favorites;
+}
+
+/** Écrit le JSON. Si le stockage est indisponible, les favoris restent
+ *  en mémoire pour la session (sans journaliser leur contenu). */
+function saveFavorites() {
+  try {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(state.favorites));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isFavTeam(id) {
+  const teamId = validTeamId(id);
+  return teamId !== null && state.favorites.teams.some((team) => team.id === teamId);
+}
+
+function isFavCompetition(code) {
+  return typeof code === "string" && state.favorites.competitions.includes(code);
+}
+
+/** Y a-t-il au moins un favori (équipe ou compétition) ? */
+function hasAnyFavorite() {
+  return (state.favorites.teams?.length ?? 0) > 0
+    || (state.favorites.competitions?.length ?? 0) > 0;
+}
+
+/** Un match intéresse un supporter s'il oppose des équipes suivies ou
+ *  s'il appartient à une compétition favorite. */
+function matchIsFavorite(match) {
+  if (isFavTeam(match.homeId) || isFavTeam(match.awayId)) return true;
+  return isFavCompetition(match.competitionCode);
+}
+
+/**
+ * Bouton étoile de favori (équipe ou compétition) : ★ si actif, ☆ sinon.
+ * Approche unique : aria-label stable via favorites.toggle, l'état actif /
+ * inactif étant porté par aria-pressed.
+ */
+function favButtonMarkup(kind, id, name) {
+  const pressed = kind === "team" ? isFavTeam(id) : isFavCompetition(id);
+  const label = t("favorites.toggle");
+  return `<button type="button" class="fav-btn${pressed ? " is-active" : ""}"
+    aria-pressed="${pressed ? "true" : "false"}"
+    data-action="fav-toggle" data-fav-kind="${esc(kind)}"
+    data-fav-id="${esc(id)}" data-fav-name="${esc(name)}"
+    aria-label="${esc(`${label}: ${name}`)}">${pressed ? "★" : "☆"}</button>`;
+}
+
+function toggleTeam(id, name) {
+  const teamId = validTeamId(id);
+  const teamName = validTeamName(name);
+  if (teamId === null || teamName === null) return false;
+
+  const existing = state.favorites.teams.findIndex((team) => team.id === teamId);
+  if (existing >= 0) {
+    state.favorites.teams.splice(existing, 1);
+    state.favoritesNoteKey = "favorites.note.local";
+    saveFavorites();
+    return true;
+  }
+  if (state.favorites.teams.length >= FAVORITE_TEAM_LIMIT) {
+    state.favoritesNoteKey = "favorites.limit";
+    return false;
+  }
+  state.favorites.teams.push({ id: teamId, name: teamName });
+  state.favoritesNoteKey = "favorites.note.local";
+  saveFavorites();
+  return true;
+}
+
+function toggleCompetition(code) {
+  const compCode = validCompCode(code);
+  if (compCode === null) return false;
+
+  const existing = state.favorites.competitions.indexOf(compCode);
+  if (existing >= 0) {
+    state.favorites.competitions.splice(existing, 1);
+    state.favoritesNoteKey = "favorites.note.local";
+    saveFavorites();
+    return true;
+  }
+  if (state.favorites.competitions.length >= FAVORITE_COMPETITION_LIMIT) {
+    state.favoritesNoteKey = "favorites.limit";
+    return false;
+  }
+  state.favorites.competitions.push(compCode);
+  state.favoritesNoteKey = "favorites.note.local";
+  saveFavorites();
+  return true;
+}
+
+function removeFavorite(kind, id) {
+  if (kind === "team") {
+    const teamId = validTeamId(id);
+    if (teamId === null) return false;
+    const existing = state.favorites.teams.findIndex((team) => team.id === teamId);
+    if (existing < 0) return false;
+    state.favorites.teams.splice(existing, 1);
+  } else if (kind === "competition") {
+    const compCode = validCompCode(id);
+    if (compCode === null) return false;
+    const existing = state.favorites.competitions.indexOf(compCode);
+    if (existing < 0) return false;
+    state.favorites.competitions.splice(existing, 1);
+  } else {
+    return false;
+  }
+  state.favoritesNoteKey = "favorites.note.local";
+  saveFavorites();
+  return true;
+}
+
+/** Appelé après tout changement de favoris : pastilles, cartes de
+ *  classements déjà chargées et liste des matchs. Aucune requête réseau. */
+function onFavoritesChanged() {
+  renderFavorites();
+  for (const code of [...state.standingsLoadedCodes]) {
+    renderStandingCard(code);
+  }
+  renderFixtures();
+}
+
+function renderFavorites() {
+  const list = $("#favorites-list");
+  const empty = $("#favorites-empty");
+  const note = $("#favorites-note");
+  if (!list || !empty || !note) return;
+
+  const teams = state.favorites.teams ?? [];
+  const competitions = state.favorites.competitions ?? [];
+  const removeLabel = t("favorites.remove");
+
+  const chips = teams.map((team) => `
+    <li class="favorites-chip">
+      <span class="favorites-chip__label">${esc(team.name)}</span>
+      <button type="button" class="favorites-chip__remove"
+        data-action="fav-remove" data-fav-kind="team" data-fav-id="${esc(team.id)}"
+        aria-label="${esc(`${removeLabel}: ${team.name}`)}">×</button>
+    </li>`);
+  for (const code of competitions) {
+    const nameText = loc(LEAGUE_NAMES[code]) || code;
+    chips.push(`
+    <li class="favorites-chip">
+      <span class="favorites-chip__label">${esc(nameText)}</span>
+      <button type="button" class="favorites-chip__remove"
+        data-action="fav-remove" data-fav-kind="competition" data-fav-id="${esc(code)}"
+        aria-label="${esc(`${removeLabel}: ${nameText}`)}">×</button>
+    </li>`);
+  }
+
+  list.innerHTML = chips.join("");
+  if (teams.length === 0 && competitions.length === 0) {
+    empty.removeAttribute("hidden");
+  } else {
+    empty.setAttribute("hidden", "");
+  }
+  note.textContent = t(state.favoritesNoteKey);
 }
 
 
@@ -1086,13 +1359,21 @@ function scoreMarkup(match) {
 }
 
 function matchRowMarkup(match) {
+  // L'étoile reste DANS la cellule d'équipe : .match-row est une grille à
+  // 7 colonnes fixes, aucun enfant direct ne doit y être ajouté.
+  const homeStar = match.homeId != null
+    ? favButtonMarkup("team", match.homeId, match.home.name)
+    : "";
+  const awayStar = match.awayId != null
+    ? favButtonMarkup("team", match.awayId, match.away.name)
+    : "";
   return `
     <div class="match-row">
       <div class="match-row__info">${esc(match.time || "–")}</div>
       <div class="match-row__badge" style="background:${esc(match.home.color)}">${esc(match.home.short)}</div>
-      <div class="match-row__team match-row__team--home">${esc(match.home.name)}</div>
+      <div class="match-row__team match-row__team--home">${homeStar} <span class="match-row__team-name">${esc(match.home.name)}</span></div>
       <div class="match-row__score">${scoreMarkup(match)}</div>
-      <div class="match-row__team match-row__team--away">${esc(match.away.name)}</div>
+      <div class="match-row__team match-row__team--away"><span class="match-row__team-name">${esc(match.away.name)}</span> ${awayStar}</div>
       <div class="match-row__badge" style="background:${esc(match.away.color)}">${esc(match.away.short)}</div>
       <div class="match-row__status">${statusMarkup(match)}</div>
     </div>`;
@@ -1112,6 +1393,18 @@ function fixturesErrorMarkup() {
 function renderFixtures() {
   const root = $("#fixtures");
   if (!root) return;
+
+  // Bouton « Mes favoris seulement » : visible s'il existe au moins un
+  // favori ; sinon masqué et filtre désactivé.
+  const filterBtn = $("#fixtures-filter");
+  const hasFavs = hasAnyFavorite();
+  if (!hasFavs && state.favoritesOnly) state.favoritesOnly = false;
+  if (filterBtn) {
+    if (hasFavs) filterBtn.removeAttribute("hidden");
+    else filterBtn.setAttribute("hidden", "");
+    filterBtn.setAttribute("aria-pressed", state.favoritesOnly ? "true" : "false");
+  }
+
   const days = state.data.fixtures ?? [];
   const errorNotice = state.fixturesError ? fixturesErrorMarkup() : "";
   if (!days.length) {
@@ -1120,7 +1413,22 @@ function renderFixtures() {
       : `<p class="fixtures-card__state">${esc(t("fixtures.empty"))}</p>`;
     return;
   }
-  root.innerHTML = errorNotice + days.map((day) => `
+
+  // Filtre : ne garde que les matchs concernés ; les jours sans match
+  // favori disparaissent. Le bandeau LIVE (renderRibbon) n'est pas filtré.
+  const shown = state.favoritesOnly
+    ? days
+        .map((day) => ({ ...day, matches: day.matches.filter(matchIsFavorite) }))
+        .filter((day) => day.matches.length > 0)
+    : days;
+
+  if (!shown.length) {
+    root.innerHTML = errorNotice
+      + `<p class="fixtures-card__state">${esc(t("favorites.noneMatch"))}</p>`;
+    return;
+  }
+
+  root.innerHTML = errorNotice + shown.map((day) => `
     <section class="fixtures-card__day">
       <h3 class="fixtures-card__day-title">${esc(day.label ?? fmtDay(day.date))}</h3>
       ${day.matches.map(matchRowMarkup).join("")}
@@ -1172,10 +1480,12 @@ function thCell(key, extraClass = "") {
 }
 
 function standingsMarkupContent(competition) {
+  const compName = loc(competition.name);
   const head = `
     <div class="standings-card__head">
       <span class="standings-card__crest" aria-hidden="true"></span>
-      <h3 class="standings-card__title">${esc(loc(competition.name))}</h3>
+      ${favButtonMarkup("competition", competition.id, compName)}
+      <h3 class="standings-card__title">${esc(compName)}</h3>
       <span class="standings-card__season">
         ${esc(t("standings.season"))} <bdi dir="ltr">${esc(competition.season ?? 2024)}</bdi>
       </span>
@@ -1187,11 +1497,16 @@ function standingsMarkupContent(competition) {
 
   const rows = competition.rows.map((row) => {
     const gd = row.gd ?? ((row.gf ?? 0) - (row.ga ?? 0));
+    // Étoile devant le nom, uniquement si l'API fournit un id exploitable.
+    const star = row.teamId != null
+      ? favButtonMarkup("team", row.teamId, row.team)
+      : "";
     return `
       <tr>
         <td class="cell-pos">${esc(row.pos)}</td>
         <td class="cell-team">
           <span class="cell-team__inner">
+            ${star}
             <span class="team-dot" style="background:${esc(row.color)}" aria-hidden="true">${esc(row.short)}</span>
             <span class="cell-team__name">${esc(row.team)}</span>
           </span>
@@ -1577,6 +1892,7 @@ function renderAll() {
   renderFixtures();
   renderRibbon();
   renderStandings();
+  renderFavorites();
 }
 
 function setLanguage(lang) {
@@ -1629,6 +1945,71 @@ function bindEvents() {
     if (event.target.closest('[data-action="auth-logout"]')) {
       handleAuthLogout();
     }
+    const favToggleBtn = event.target.closest('[data-action="fav-toggle"]');
+    if (favToggleBtn) {
+      const kind = favToggleBtn.dataset.favKind;
+      const rawId = favToggleBtn.dataset.favId ?? "";
+      const name = favToggleBtn.dataset.favName ?? "";
+      if (kind === "team") {
+        toggleTeam(Number(rawId), name);
+      } else if (kind === "competition") {
+        toggleCompetition(rawId);
+      }
+      // Toujours appelé, même si le toggle est refusé (limite atteinte) :
+      // la note correspondante s'affiche alors via renderFavorites().
+      onFavoritesChanged();
+      // Le re-rendu recrée le bouton : rendre le focus à l'étoile
+      // équivalente (même type et même identifiant, de préférence dans la
+      // même cellule), sinon au titre de la section favoris.
+      const container = favToggleBtn.closest(".match-row")
+        || favToggleBtn.closest(".standings-card")
+        || document;
+      const equivalent = [...container.querySelectorAll('[data-action="fav-toggle"]')]
+        .find((btn) => btn.dataset.favKind === kind
+          && btn.dataset.favId === rawId);
+      if (equivalent) {
+        equivalent.focus();
+      } else {
+        const title = $("#favorites-title");
+        if (title) {
+          title.setAttribute("tabindex", "-1");
+          title.focus();
+        }
+      }
+    }
+
+    if (event.target.closest('[data-action="toggle-favorites-filter"]')) {
+      state.favoritesOnly = !state.favoritesOnly;
+      renderFixtures();
+    }
+
+    const favRemoveBtn = event.target.closest('[data-action="fav-remove"]');
+    if (favRemoveBtn) {
+      const favList = $("#favorites-list");
+      const buttonsBefore = favList
+        ? [...favList.querySelectorAll(".favorites-chip__remove")]
+        : [];
+      const index = buttonsBefore.indexOf(favRemoveBtn);
+      const kind = favRemoveBtn.dataset.favKind;
+      const rawId = favRemoveBtn.dataset.favId ?? "";
+      removeFavorite(kind, kind === "team" ? Number(rawId) : rawId);
+      onFavoritesChanged();
+      // Focus : bouton retirer de la pastille suivante, sinon précédente,
+      // sinon le titre de la section.
+      const buttonsAfter = favList
+        ? [...favList.querySelectorAll(".favorites-chip__remove")]
+        : [];
+      if (buttonsAfter.length > 0) {
+        const next = buttonsAfter[Math.min(index, buttonsAfter.length - 1)];
+        if (next) next.focus();
+      } else {
+        const title = $("#favorites-title");
+        if (title) {
+          title.setAttribute("tabindex", "-1");
+          title.focus();
+        }
+      }
+    }
     const tabButton = event.target.closest(".auth-tabs [data-auth-tab]");
     if (tabButton) switchAuthTab(tabButton.dataset.authTab);
   });
@@ -1675,6 +2056,19 @@ function bindEvents() {
     // Retour depuis le bfcache : on relance ce que teardown() a arrêté.
     schedulePolling();
     renderStandings();
+    // Les favoris ont pu changer hors de cet onglet : relecture locale du
+    // stockage puis rafraîchissement de l'affichage sans requête réseau.
+    loadFavorites();
+    onFavoritesChanged();
+  });
+
+  // [Multi-onglets] Un changement depuis un autre onglet (ou localStorage.clear,
+  // event.key === null) recharge les favoris et rafraîchit l'affichage sans
+  // aucune requête réseau.
+  window.addEventListener("storage", (event) => {
+    if (event.key !== FAVORITES_KEY && event.key !== null) return;
+    loadFavorites();
+    onFavoritesChanged();
   });
 }
 
@@ -1709,6 +2103,8 @@ async function init() {
   bindEvents();
   renderAuthHeader();
   restoreAuthSession();
+  loadFavorites();
+  renderFavorites();
   showSkeletons();
 
   // [A] Pas de préchargement automatique : l'IntersectionObserver s'en charge.

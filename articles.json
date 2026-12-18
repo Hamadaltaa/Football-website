@@ -1,1 +1,20 @@
-{"items":[]}
+{
+  "items": [
+    {
+      "id": "inscription-ouverte",
+      "kicker": { "fr": "Nouveauté", "en": "New", "ar": "جديد" },
+      "title": {
+        "fr": "Crée ton compte Pitchside",
+        "en": "Create your Pitchside account",
+        "ar": "أنشئ حسابك على Pitchside"
+      },
+      "summary": {
+        "fr": "L'inscription est ouverte : crée ton compte avec ton adresse e-mail pour te connecter à Pitchside.",
+        "en": "Sign-up is open: create an account with your email address to log in to Pitchside.",
+        "ar": "التسجيل متاح الآن: أنشئ حسابك بعنوان بريدك الإلكتروني لتسجيل الدخول إلى Pitchside."
+      },
+      "tag": { "fr": "Pitchside", "en": "Pitchside", "ar": "Pitchside" },
+      "publishedAt": "2026-12-17T21:00:00Z"
+    }
+  ]
+}
