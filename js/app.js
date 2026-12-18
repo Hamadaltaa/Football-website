@@ -29,6 +29,8 @@ const API_CONFIG = {
     login: "/api/auth/login",
     me: "/api/auth/me",
   },
+  /** Favoris du compte (objet séparé, hors endpoints). */
+  favorites: "/api/favorites",
   /** [A] Grands championnats d'abord (ordre visuel = ordre de chargement). */
   standingsLeagues: ["PL", "FL1", "PD", "BL1", "SA"],
   pollMs: {
@@ -127,6 +129,9 @@ const I18N = {
     "favorites.remove": "Retirer des favoris",
     "favorites.noneMatch": "Aucun match pour tes favoris.",
     "favorites.note.local": "Enregistrés sur cet appareil uniquement.",
+    "favorites.note.syncing": "Synchronisation…",
+    "favorites.note.synced": "Synchronisés avec ton compte.",
+    "favorites.note.syncError": "Synchronisation impossible : enregistrés sur cet appareil.",
     "favorites.limit": "Limite de favoris atteinte.",
     "news.error": "Impossible de charger les actualités.",
   },
@@ -206,6 +211,9 @@ const I18N = {
     "favorites.remove": "Remove from favourites",
     "favorites.noneMatch": "No matches for your favourites.",
     "favorites.note.local": "Saved on this device only.",
+    "favorites.note.syncing": "Syncing…",
+    "favorites.note.synced": "Synced with your account.",
+    "favorites.note.syncError": "Sync failed: saved on this device.",
     "favorites.limit": "Favourites limit reached.",
     "news.error": "Could not load the news.",
   },
@@ -284,6 +292,9 @@ const I18N = {
     "favorites.remove": "إزالة من المفضلة",
     "favorites.noneMatch": "لا توجد مباريات لمفضلتك.",
     "favorites.note.local": "محفوظة على هذا الجهاز فقط.",
+    "favorites.note.syncing": "جارٍ المزامنة…",
+    "favorites.note.synced": "مزامنة مع حسابك.",
+    "favorites.note.syncError": "تعذّرت المزامنة: محفوظة على هذا الجهاز.",
     "favorites.limit": "تم بلوغ الحد الأقصى للمفضلة.",
     "news.error": "تعذّر تحميل الأخبار.",
   },
@@ -323,6 +334,13 @@ const state = {
   /** Favoris locaux (équipes + compétitions), sans compte. */
   favorites: { teams: [], competitions: [] },
   favoritesNoteKey: "favorites.note.local",
+  /** [Compte] Version des changements locaux (garde anti-course). */
+  favoritesVersion: 0,
+  /** [Compte] "idle" | "syncing" | "synced" | "error" */
+  favoritesSync: "idle",
+  /** [B1] Vrai pendant le chargement initial des favoris du serveur :
+   *  aucun PUT ne doit être planifié ni exécuté. */
+  favoritesMerging: false,
   /** Filtre « Mes favoris seulement » sur la liste des matchs. */
   favoritesOnly: false,
 };
@@ -689,6 +707,8 @@ async function handleAuthSubmit(event) {
     const passwordInput = $("#auth-password");
     if (passwordInput) passwordInput.value = "";
     authModalClose();
+    // Jeton enregistré : synchronise les favoris du compte avec l'appareil.
+    syncAfterLogin();
   } catch (error) {
     let key;
     if (error instanceof ApiError && (error.kind === "network" || error.kind === "timeout")) {
@@ -714,6 +734,12 @@ function handleAuthLogout() {
   setToken(null);
   state.auth.user = null;
   renderAuthHeader();
+  // Déconnexion : aucune requête de synchro ne doit partir ; les favoris de
+  // l'appareil sont conservés tels quels.
+  clearTimeout(timers.favoritesPush);
+  timers.favoritesPush = null;
+  state.favoritesSync = "idle";
+  renderFavorites();
 }
 
 /** Au démarrage : si un jeton existe, on valide via /me.
@@ -734,6 +760,8 @@ async function restoreAuthSession() {
     if (getToken() !== token) return;
   }
   renderAuthHeader();
+  // Compte confirmé : le serveur fait foi pour les favoris (sans fusion, sans PUT).
+  if (state.auth.user) syncOnRestore();
 }
 
 /** [3] Statuts distincts, plus de confusion cancelled/abandoned/suspended/postponed. */
@@ -968,6 +996,23 @@ const FAVORITE_TEAM_LIMIT = 30;
 const FAVORITE_COMPETITION_LIMIT = 20;
 const FAVORITE_COMP_RE = /^[A-Z0-9]{2,4}$/;
 
+/** [M2] Marqueur « changements non envoyés » (aucun contenu de favori) :
+ *  vaut "1" tant que des favoris locaux n'ont pas été confirmés par un PUT.
+ *  Tous les accès au stockage sont protégés ; rien n'est journalisé. */
+const FAVORITES_DIRTY_KEY = "pitchside.favorites.dirty";
+
+function setFavoritesDirty() {
+  try { localStorage.setItem(FAVORITES_DIRTY_KEY, "1"); } catch { /* stockage indisponible */ }
+}
+
+function clearFavoritesDirty() {
+  try { localStorage.removeItem(FAVORITES_DIRTY_KEY); } catch { /* stockage indisponible */ }
+}
+
+function hasFavoritesDirty() {
+  try { return localStorage.getItem(FAVORITES_DIRTY_KEY) !== null; } catch { return false; }
+}
+
 /** Valide un id d'équipe : entier >= 1. Renvoie le nombre, sinon null. */
 function validTeamId(value) {
   if (typeof value !== "number" && typeof value !== "string") return null;
@@ -989,12 +1034,47 @@ function validCompCode(value) {
 }
 
 /**
+ * Nettoie une forme {teams, competitions} : types valides, doublons et
+ * limites (30 équipes / 20 compétitions) appliqués. Ne plante jamais.
+ * Utilisé pour le stockage local ET pour les réponses du serveur, qui ne
+ * sont jamais de confiance.
+ */
+function sanitizeFavoritesObject(parsed) {
+  const clean = { teams: [], competitions: [] };
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return clean;
+  }
+  if (Array.isArray(parsed.teams)) {
+    const seen = new Set();
+    for (const item of parsed.teams) {
+      if (clean.teams.length >= FAVORITE_TEAM_LIMIT) break;
+      if (!item || typeof item !== "object") continue;
+      const id = validTeamId(item.id);
+      const name = validTeamName(item.name);
+      if (id === null || name === null || seen.has(id)) continue;
+      seen.add(id);
+      clean.teams.push({ id, name });
+    }
+  }
+  if (Array.isArray(parsed.competitions)) {
+    const seen = new Set();
+    for (const item of parsed.competitions) {
+      if (clean.competitions.length >= FAVORITE_COMPETITION_LIMIT) break;
+      const code = validCompCode(item);
+      if (code === null || seen.has(code)) continue;
+      seen.add(code);
+      clean.competitions.push(code);
+    }
+  }
+  return clean;
+}
+
+/**
  * Lit localStorage et nettoie : tout ce qui ne respecte pas le contrat est
  * ignoré (JSON invalide, mauvais types, doublons, dépassement de limites).
  * Ne plante jamais ; en cas d'échec de lecture, listes vides.
  */
 function loadFavorites() {
-  const clean = { teams: [], competitions: [] };
   let raw = null;
   try {
     raw = localStorage.getItem(FAVORITES_KEY);
@@ -1011,32 +1091,7 @@ function loadFavorites() {
     }
   }
 
-  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-    if (Array.isArray(parsed.teams)) {
-      const seen = new Set();
-      for (const item of parsed.teams) {
-        if (clean.teams.length >= FAVORITE_TEAM_LIMIT) break;
-        if (!item || typeof item !== "object") continue;
-        const id = validTeamId(item.id);
-        const name = validTeamName(item.name);
-        if (id === null || name === null || seen.has(id)) continue;
-        seen.add(id);
-        clean.teams.push({ id, name });
-      }
-    }
-    if (Array.isArray(parsed.competitions)) {
-      const seen = new Set();
-      for (const item of parsed.competitions) {
-        if (clean.competitions.length >= FAVORITE_COMPETITION_LIMIT) break;
-        const code = validCompCode(item);
-        if (code === null || seen.has(code)) continue;
-        seen.add(code);
-        clean.competitions.push(code);
-      }
-    }
-  }
-
-  state.favorites = clean;
+  state.favorites = sanitizeFavoritesObject(parsed);
   return state.favorites;
 }
 
@@ -1098,6 +1153,7 @@ function toggleTeam(id, name) {
     state.favorites.teams.splice(existing, 1);
     state.favoritesNoteKey = "favorites.note.local";
     saveFavorites();
+    scheduleFavoritesPush();
     return true;
   }
   if (state.favorites.teams.length >= FAVORITE_TEAM_LIMIT) {
@@ -1107,6 +1163,7 @@ function toggleTeam(id, name) {
   state.favorites.teams.push({ id: teamId, name: teamName });
   state.favoritesNoteKey = "favorites.note.local";
   saveFavorites();
+  scheduleFavoritesPush();
   return true;
 }
 
@@ -1119,6 +1176,7 @@ function toggleCompetition(code) {
     state.favorites.competitions.splice(existing, 1);
     state.favoritesNoteKey = "favorites.note.local";
     saveFavorites();
+    scheduleFavoritesPush();
     return true;
   }
   if (state.favorites.competitions.length >= FAVORITE_COMPETITION_LIMIT) {
@@ -1128,6 +1186,7 @@ function toggleCompetition(code) {
   state.favorites.competitions.push(compCode);
   state.favoritesNoteKey = "favorites.note.local";
   saveFavorites();
+  scheduleFavoritesPush();
   return true;
 }
 
@@ -1149,6 +1208,7 @@ function removeFavorite(kind, id) {
   }
   state.favoritesNoteKey = "favorites.note.local";
   saveFavorites();
+  scheduleFavoritesPush();
   return true;
 }
 
@@ -1196,7 +1256,230 @@ function renderFavorites() {
   } else {
     empty.setAttribute("hidden", "");
   }
-  note.textContent = t(state.favoritesNoteKey);
+  note.textContent = t(favoritesNoteKey());
+}
+
+/* --------------------------------------------------------------------------
+   5ter. Favoris & compte — synchronisation avec le serveur
+   -------------------------------------------------------------------------- */
+
+/** Clé i18n de la note : priorité à l'état de synchronisation, sinon la note
+ *  locale existante (« favorites.note.local », ou limite atteinte). */
+function favoritesNoteKey() {
+  if (state.favoritesSync === "syncing") return "favorites.note.syncing";
+  if (state.favoritesSync === "synced" && state.auth.user) {
+    return "favorites.note.synced";
+  }
+  if (state.favoritesSync === "error") return "favorites.note.syncError";
+  return state.favoritesNoteKey;
+}
+
+/** Fusionne favoris du serveur et de l'appareil : éléments du serveur d'abord,
+ *  puis ceux absents du serveur, sans doublon ; équipes par id, compétitions
+ *  par code ; tronqué aux limites (30 équipes, 20 compétitions). */
+function mergeFavorites(server, local) {
+  const teams = [];
+  const seenTeams = new Set();
+  for (const list of [server?.teams ?? [], local?.teams ?? []]) {
+    for (const item of list) {
+      if (teams.length >= FAVORITE_TEAM_LIMIT) break;
+      if (!item || typeof item !== "object") continue;
+      const id = validTeamId(item.id);
+      const name = validTeamName(item.name);
+      if (id === null || name === null || seenTeams.has(id)) continue;
+      seenTeams.add(id);
+      teams.push({ id, name });
+    }
+  }
+  const competitions = [];
+  const seenCodes = new Set();
+  for (const list of [server?.competitions ?? [], local?.competitions ?? []]) {
+    for (const item of list) {
+      if (competitions.length >= FAVORITE_COMPETITION_LIMIT) break;
+      const code = validCompCode(item);
+      if (code === null || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      competitions.push(code);
+    }
+  }
+  return { teams, competitions };
+}
+
+/** Les deux ensembles sont-ils identiques (même contenu, même ordre) ? */
+function favoritesEqual(a, b) {
+  const teamsA = a?.teams ?? [];
+  const teamsB = b?.teams ?? [];
+  if (teamsA.length !== teamsB.length) return false;
+  for (let i = 0; i < teamsA.length; i += 1) {
+    if (teamsA[i].id !== teamsB[i].id || teamsA[i].name !== teamsB[i].name) {
+      return false;
+    }
+  }
+  const compsA = a?.competitions ?? [];
+  const compsB = b?.competitions ?? [];
+  if (compsA.length !== compsB.length) return false;
+  for (let i = 0; i < compsA.length; i += 1) {
+    if (compsA[i] !== compsB[i]) return false;
+  }
+  return true;
+}
+
+/** GET /api/favorites (jeton requis) : la réponse passe par le MÊME nettoyeur
+ *  que les favoris locaux — elle n'est jamais de confiance. */
+async function fetchServerFavorites() {
+  const token = getToken();
+  const data = await apiRequest(API_CONFIG.favorites, { token });
+  return sanitizeFavoritesObject(data?.favorites);
+}
+
+/** PUT /api/favorites : envoie l'ensemble courant (équipes + compétitions). */
+async function pushFavorites(token) {
+  const body = {
+    teams: (state.favorites.teams ?? []).map((team) => ({
+      id: team.id, name: team.name,
+    })),
+    competitions: [...(state.favorites.competitions ?? [])],
+  };
+  await apiRequest(API_CONFIG.favorites, { method: "PUT", body, token });
+}
+
+/** Échec d'une requête de synchro : 401 → chemin de déconnexion existant
+ *  (favoris de l'appareil conservés) ; réseau/timeout/serveur → état « error »,
+ *  favoris toujours enregistrés localement, le changement suivant réessaie.
+ *  Le contenu des favoris et le jeton ne sont jamais journalisés. */
+function handleFavoritesSyncFailure(error, version) {
+  if (version != null && state.favoritesVersion !== version) return; // obsolète
+  // [M2] Une synchronisation échoue : les changements locaux restent à envoyer.
+  setFavoritesDirty();
+  if (error instanceof ApiError && error.status === 401) {
+    handleAuthLogout();
+    return;
+  }
+  state.favoritesSync = "error";
+  renderFavorites();
+}
+
+/** PUT de l'ensemble courant avec garde de version : si un changement plus
+ *  récent est survenu pendant la requête, son résultat est ignoré. */
+async function runFavoritesPush(version) {
+  const token = getToken();
+  if (!token || !state.auth.user) return; // déconnecté : aucune requête
+  // [B1] Pendant le chargement initial des favoris du serveur : aucun PUT.
+  if (state.favoritesMerging) return;
+  try {
+    await pushFavorites(token);
+  } catch (error) {
+    handleFavoritesSyncFailure(error, version);
+    return;
+  }
+  if (getToken() !== token || !state.auth.user) return; // déconnecté entre-temps
+  // Résultat obsolète : un changement plus récent est en attente, le marqueur
+  // « non envoyé » doit rester posé.
+  if (state.favoritesVersion !== version) return;
+  // [M2] PUT réussi sur la version courante : les changements sont envoyés.
+  clearFavoritesDirty();
+  state.favoritesSync = "synced";
+  renderFavorites();
+}
+
+/** Changement local alors que l'utilisateur est connecté : incrémente la
+ *  version, pose le marqueur « non envoyé » ([M2]), planifie le PUT regroupé
+ *  (600 ms, le précédent est annulé). Pendant le chargement initial des
+ *  favoris du serveur ([B1]) : favoris et stockage mis à jour par appelant,
+ *  mais aucun PUT planifié. Déconnecté : aucune synchronisation, aucune
+ *  requête. */
+function scheduleFavoritesPush() {
+  if (!state.auth.user) return;
+  // [M2] Tout changement local connecté marque « non envoyé » (sans contenu).
+  setFavoritesDirty();
+  state.favoritesVersion += 1;
+  const version = state.favoritesVersion;
+  clearTimeout(timers.favoritesPush);
+  if (state.favoritesMerging) return; // [B1] pas de PUT pendant le chargement initial
+  state.favoritesSync = "syncing";
+  renderFavorites();
+  timers.favoritesPush = setTimeout(() => {
+    timers.favoritesPush = null;
+    runFavoritesPush(version);
+  }, 600);
+}
+
+/** Après une CONNEXION ou une INSCRIPTION réussie : GET, puis fusion avec les
+ *  favoris de l'appareil AU MOMENT DE LA RÉPONSE (liste actuelle, y compris
+ *  les changements faits pendant l'attente ; serveur d'abord, sans doublon,
+ *  limites 30/20), puis PUT immédiat si le résultat diffère de la liste du
+ *  serveur. Pendant le GET, state.favoritesMerging est vrai : aucun PUT
+ *  n'est planifié. */
+async function syncAfterLogin() {
+  const token = getToken();
+  // [M3] Jeton sans utilisateur (réponse inattendue) : aucune requête.
+  if (!token || !state.auth.user) return;
+  state.favoritesMerging = true; // [B1]
+  let server;
+  try {
+    server = await fetchServerFavorites();
+  } catch (error) {
+    // [B1] Échec du GET : aucun PUT ; les changements locaux faits pendant
+    // l'attente restent sur l'appareil, l'indicateur « non envoyé » est posé.
+    if (getToken() === token && state.auth.user) {
+      handleFavoritesSyncFailure(error);
+    }
+    return;
+  } finally {
+    state.favoritesMerging = false; // [B1] aussi sur échec ou jeton obsolète
+  }
+  // Course : on n'abandonne que si le jeton a changé ou a disparu
+  // (déconnexion ou autre utilisateur pendant la requête).
+  if (getToken() !== token || !state.auth.user) return;
+  const merged = mergeFavorites(server, state.favorites);
+  const differs = !favoritesEqual(merged, server);
+  state.favorites = merged;
+  if (differs) state.favoritesSync = "syncing";
+  saveFavorites();
+  onFavoritesChanged();
+  if (!differs) {
+    state.favoritesSync = "synced";
+    renderFavorites();
+    return;
+  }
+  // [B1] Le résultat diffère du serveur : PUT immédiat via le mécanisme de
+  // push (garde de version et nettoyage du marqueur « non envoyé » inclus).
+  await runFavoritesPush(state.favoritesVersion);
+}
+
+/** Au démarrage avec une session valide :
+ *  - indicateur « non envoyé » présent ([M2]) : comme après connexion,
+ *    fusion serveur + appareil puis PUT ;
+ *  - sinon : le serveur fait foi — GET puis remplacement des favoris de
+ *    l'appareil (aucune fusion, aucun PUT). */
+async function syncOnRestore() {
+  const token = getToken();
+  // [M3] Jeton sans utilisateur (réponse inattendue) : aucune requête.
+  if (!token || !state.auth.user) return;
+  if (hasFavoritesDirty()) {
+    await syncAfterLogin(); // [M2] fusion puis PUT immédiat si nécessaire
+    return;
+  }
+  const version = state.favoritesVersion;
+  state.favoritesMerging = true; // [B1]
+  let server;
+  try {
+    server = await fetchServerFavorites();
+  } catch (error) {
+    // [B1] Échec du GET : aucun PUT, indicateur « non envoyé » posé.
+    if (getToken() === token && state.auth.user) {
+      handleFavoritesSyncFailure(error);
+    }
+    return;
+  } finally {
+    state.favoritesMerging = false; // [B1]
+  }
+  if (getToken() !== token || !state.auth.user) return;
+  if (state.favoritesVersion !== version) return; // changement pendant la requête
+  state.favorites = server;
+  state.favoritesSync = "synced";
+  saveFavorites();
+  onFavoritesChanged();
 }
 
 
@@ -2102,8 +2385,8 @@ async function init() {
 
   bindEvents();
   renderAuthHeader();
+  loadFavorites(); // [M4] favoris de l'appareil chargés avant la session
   restoreAuthSession();
-  loadFavorites();
   renderFavorites();
   showSkeletons();
 
@@ -2117,8 +2400,10 @@ async function init() {
   }
   schedulePolling();
 
+  // [M1] Rien sur l'état (favoris, utilisateur) : uniquement la config, les
+  // traductions et verify (qui lit state par fermeture lexicale).
   if (IS_DEV_HOST) window.__pitchside = {
-    state, API_CONFIG, I18N,
+    API_CONFIG, I18N,
     verify: () => {
       const checks = [
         { name: "5 standings leagues", ok: API_CONFIG.standingsLeagues.length === 5 },
