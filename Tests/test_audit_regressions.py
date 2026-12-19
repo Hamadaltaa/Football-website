@@ -78,13 +78,29 @@ def _install_provider(client, responses):
     return provider
 
 
-LOGO_KEYS = frozenset({"home_logo", "away_logo", "team_logo"})
+LOGO_KEYS = frozenset(
+    {
+        "home_logo",
+        "away_logo",
+        "team_logo",
+        "crest",
+        "logo",
+        "badge",
+        "emblem",
+        "flag",
+    }
+)
+
+
+def _normalize_key(key):
+    """Normalise une clé JSON en minuscules (comparaison insensible à la casse)."""
+    return key.lower()
 
 
 def _collect_keys(value, keys):
     if isinstance(value, dict):
         for key, child in value.items():
-            keys.add(key)
+            keys.add(_normalize_key(key))
             _collect_keys(child, keys)
     elif isinstance(value, list):
         for child in value:
