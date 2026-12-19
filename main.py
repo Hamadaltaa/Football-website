@@ -12,6 +12,11 @@ Variables d'environnement :
   CACHE_TTL_STANDINGS    Cache des classements (défaut 21600 s)
   METRICS_TOKEN          Jeton attendu dans l'en-tête X-Metrics-Token pour GET /metrics.
                          Si absent ou vide, /metrics répond 404 (route non exposée).
+  LOG_LEVEL              Niveau de journalisation (défaut INFO)
+  CACHE_PURGE_INTERVAL   Intervalle de purge du cache en secondes (défaut 300)
+  CACHE_STALE_TTL        Durée de conservation des données expirées en secondes (défaut 3600)
+  PURGE_MAX_CONSECUTIVE_FAILURES / PURGE_MAX_FAILURES  Nombre max d'échecs consécutifs de purge (défaut 3)
+  BACKGROUND_STOP_TIMEOUT  Timeout d'arrêt des tâches de fond en secondes (défaut 5)
 
 Ce fichier n'embarque aucune clé secrète. Configure FOOTBALL_DATA_API_KEY et METRICS_TOKEN dans Railway.
 """
@@ -440,7 +445,7 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT"],
-    allow_headers=["*"],
+    allow_headers=["Accept", "Content-Type", "Authorization"],
 )
 
 app.include_router(auth.router)
@@ -675,8 +680,6 @@ def normalize_fixture(item: dict[str, Any], lang: str = "fr") -> dict[str, Any]:
         "round": item.get("matchday"),
         "home_team": home_team.get("name"),
         "away_team": away_team.get("name"),
-        "home_logo": home_team.get("crest"),
-        "away_logo": away_team.get("crest"),
         "home_team_id": _team_id(home_team),
         "away_team_id": _team_id(away_team),
         "home_score": full_time.get("home"),
@@ -746,6 +749,13 @@ async def scores(
 
 
 
+def current_season(now: datetime | date | None = None) -> int:
+    """Saison football en cours: nouvelle saison à partir de juillet."""
+    if now is None:
+        now = datetime.now(timezone.utc)
+    return now.year if now.month >= 7 else now.year - 1
+
+
 @app.get("/api/standings/{comp}")
 async def standings(
     request: Request,
@@ -761,7 +771,7 @@ async def standings(
 
     # Le forfait gratuit football-data.org permet les saisons récentes.
     if season is None:
-        season = datetime.now(timezone.utc).year
+        season = current_season()
 
     endpoint = f"/competitions/{competition['id']}/standings"
     cache_key = f"standings:{code}:{season}"
@@ -790,7 +800,6 @@ async def standings(
         rows.append({
             "position": item.get("position"),
             "team": team.get("name"),
-            "team_logo": team.get("crest"),
             "team_id": _team_id(team),
             "played": item.get("playedGames"),
             "won": item.get("won"),
