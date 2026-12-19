@@ -65,7 +65,7 @@ const I18N = {
     "subnav.home": "Accueil", "subnav.news": "Actualités", "subnav.watch": "Watch",
     "subnav.scoresFixtures": "Scores & Matchs", "subnav.tables": "Classements",
     "subnav.transfers": "Transferts", "subnav.teams": "Équipes",
-    "subnav.competitions": "Compétitions",
+    "subnav.competitions": "Compétitions","subnav.favorites": "Favoris",
     "sections.topStories": "À la une", "sections.fixtures": "Scores & Matchs",
     "sections.allScores": "Tous les scores", "sections.tables": "Classements",
     "sections.fullTable": "Classement complet",
@@ -147,7 +147,7 @@ const I18N = {
     "subnav.home": "Home", "subnav.news": "News", "subnav.watch": "Watch",
     "subnav.scoresFixtures": "Scores & Fixtures", "subnav.tables": "Tables",
     "subnav.transfers": "Transfers", "subnav.teams": "Teams",
-    "subnav.competitions": "Competitions",
+    "subnav.competitions": "Competitions","subnav.favorites": "Favorites",
     "sections.topStories": "Top Stories", "sections.fixtures": "Scores & Fixtures",
     "sections.allScores": "All scores", "sections.tables": "Tables",
     "sections.fullTable": "Full table",
@@ -229,7 +229,7 @@ const I18N = {
     "subnav.home": "الرئيسية", "subnav.news": "الأخبار", "subnav.watch": "مشاهدة",
     "subnav.scoresFixtures": "النتائج والمباريات", "subnav.tables": "الترتيب",
     "subnav.transfers": "الانتقالات", "subnav.teams": "الفرق",
-    "subnav.competitions": "المسابقات",
+    "subnav.competitions": "المسابقات","subnav.favorites": "المفضلة",
     "sections.topStories": "أبرز الأخبار", "sections.fixtures": "النتائج والمباريات",
     "sections.allScores": "كل النتائج", "sections.tables": "الترتيب",
     "sections.fullTable": "الترتيب الكامل",
@@ -434,6 +434,11 @@ function toNumber(value) {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Saison football en cours : nouvelle saison à partir de juillet (mois 6 = juillet). */
+function currentSeason(now = new Date()) {
+  return now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
 }
 
 /* --------------------------------------------------------------------------
@@ -982,7 +987,7 @@ function adaptStandings(payload, code) {
   return {
     id: code,
     name: LEAGUE_NAMES[code] ?? { fr: code, en: code, ar: code },
-    season: payload?.season ?? 2024,
+    season: payload?.season ?? currentSeason(),
     rows,
   };
 }
@@ -1770,7 +1775,7 @@ function standingsMarkupContent(competition) {
       ${favButtonMarkup("competition", competition.id, compName)}
       <h3 class="standings-card__title">${esc(compName)}</h3>
       <span class="standings-card__season">
-        ${esc(t("standings.season"))} <bdi dir="ltr">${esc(competition.season ?? 2024)}</bdi>
+        ${esc(t("standings.season"))} <bdi dir="ltr">${esc(competition.season ?? currentSeason())}</bdi>
       </span>
     </div>`;
 
