@@ -716,15 +716,18 @@ async def scores(
     if (end - start).days > 7:
         raise HTTPException(status_code=400, detail="La période demandée ne peut pas dépasser 7 jours.")
 
+    # Une requête live ne doit jamais partager l'entrée de cache d'une requête normale.
+    live_suffix = "live" if live else "all"
+
     if league is not None:
         competition = next((c for c in COMPETITIONS.values() if c["id"] == league), None)
         if competition is None:
             raise HTTPException(status_code=404, detail="Compétition inconnue.")
         endpoint = f"/competitions/{competition['id']}/matches"
-        cache_key = f"matches:{competition['id']}:{start}:{end}:{season or 'all'}"
+        cache_key = f"matches:{competition['id']}:{start}:{end}:{season or 'all'}:{live_suffix}"
     else:
         endpoint = "/matches"
-        cache_key = f"matches:all:{start}:{end}:{season or 'all'}"
+        cache_key = f"matches:all:{start}:{end}:{season or 'all'}:{live_suffix}"
 
     params: dict[str, Any] = {}
     if live:
