@@ -576,16 +576,20 @@ def test_cors_preflight_favorites_put(client):
 
 
 # ---------------------------------------------------------------------------
-# 12. Non-régression : GET /api/competitions -> 200 et 13 compétitions
+# 12. Non-régression : GET /api/competitions -> 200 et 7 compétitions (plan gratuit)
 # ---------------------------------------------------------------------------
 
 
-def test_competitions_endpoint_returns_13_competitions(client):
+def test_competitions_endpoint_returns_free_plan_competitions(client):
     response = client.get("/api/competitions")
     assert response.status_code == 200, response.text
     competitions = response.json()
     assert isinstance(competitions, list)
-    assert len(competitions) == 13
-    assert len({competition["code"] for competition in competitions}) == 13
+
+    codes = [competition["code"] for competition in competitions]
+    assert set(codes) == {"PL", "CH", "PD", "SA", "BL1", "FL1", "CL"}
+    assert {"SD", "SB", "BL2", "FL2", "EL", "ECL"}.isdisjoint(codes)
+    assert len(codes) == len(set(codes))
+    assert {"PL", "FL1", "PD", "BL1", "SA"}.issubset(codes)
     for competition in competitions:
         assert set(competition) == {"code", "id", "name", "country"}

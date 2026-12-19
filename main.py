@@ -78,21 +78,16 @@ CORS_ORIGINS = [
     if origin.strip()
 ]
 
+# Compétitions disponibles sur le plan gratuit football-data.org. Retirées car refusées par le plan gratuit : SD, SB, BL2, FL2, EL, ECL (à rétablir avec un plan payant).
 # IDs football-data.org v4. À ajuster dans ce dictionnaire si le fournisseur modifie son catalogue.
 COMPETITIONS: dict[str, dict[str, Any]] = {
     "PL": {"id": 2021, "name": "Premier League", "country": "England"},
     "CH": {"id": 2016, "name": "Championship", "country": "England"},
     "PD": {"id": 2014, "name": "La Liga", "country": "Spain"},
-    "SD": {"id": 2077, "name": "La Liga 2", "country": "Spain"},
     "SA": {"id": 2019, "name": "Serie A", "country": "Italy"},
-    "SB": {"id": 2121, "name": "Serie B", "country": "Italy"},
     "BL1": {"id": 2002, "name": "Bundesliga", "country": "Germany"},
-    "BL2": {"id": 2004, "name": "2. Bundesliga", "country": "Germany"},
     "FL1": {"id": 2015, "name": "Ligue 1", "country": "France"},
-    "FL2": {"id": 2142, "name": "Ligue 2", "country": "France"},
     "CL": {"id": 2001, "name": "UEFA Champions League", "country": "World"},
-    "EL": {"id": 2146, "name": "UEFA Europa League", "country": "World"},
-    "ECL": {"id": 2154, "name": "UEFA Conference League", "country": "World"},
 }
 
 
