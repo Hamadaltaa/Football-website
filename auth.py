@@ -36,9 +36,29 @@ _DUMMY_PASSWORD_HASH = _password_hasher.hash(secrets.token_urlsafe(24))
 _fallback_secret_lock = threading.Lock()
 _fallback_jwt_secret: str | None = None
 
+def _env_positive_int(name: str, default: int) -> int:
+    """Lit un entier d'environnement borné à >= 1, avec repli sûr sur default."""
+    raw = os.getenv(name, str(default))
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        logger.warning(
+            "Valeur invalide pour %s (%r) : repli sur %d.", name, raw, default
+        )
+        value = default
+    return max(1, value)
+
+
 RATE_LIMIT_MAX_FAILURES = 5
 RATE_LIMIT_WINDOW_SECONDS = 15 * 60
 RATE_LIMIT_PURGE_INTERVAL_SECONDS = 60
+
+REGISTER_RATE_LIMIT_MAX = _env_positive_int("REGISTER_RATE_LIMIT_MAX", 5)
+REGISTER_RATE_LIMIT_WINDOW_SECONDS = _env_positive_int(
+    "REGISTER_RATE_LIMIT_WINDOW_SECONDS", 3600
+)
+# La purge est faite par clé selon son namespace (login : 15 min, inscription :
+# 1 h par défaut) dans _purge_rate_limit_locked.
 
 _rate_limit_lock = threading.Lock()
 _login_failures: dict[tuple[str, str], list[float]] = {}
@@ -224,7 +244,7 @@ def _verify_dummy_password(password: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Limitation des tentatives de connexion
+# Limitation des tentatives (connexion et inscription)
 # ---------------------------------------------------------------------------
 
 
@@ -239,9 +259,14 @@ def _maybe_purge_rate_limit_locked(now: float) -> None:
 
 
 def _purge_rate_limit_locked(now: float) -> None:
-    cutoff = now - RATE_LIMIT_WINDOW_SECONDS
     expired_keys: list[tuple[str, str]] = []
     for key, timestamps in _login_failures.items():
+        window_seconds = (
+            REGISTER_RATE_LIMIT_WINDOW_SECONDS
+            if key[0] == "register"
+            else RATE_LIMIT_WINDOW_SECONDS
+        )
+        cutoff = now - window_seconds
         fresh = [ts for ts in timestamps if ts > cutoff]
         if fresh:
             _login_failures[key] = fresh
@@ -251,33 +276,82 @@ def _purge_rate_limit_locked(now: float) -> None:
         _login_failures.pop(key, None)
 
 
-def _check_login_rate_limit(key: tuple[str, str]) -> None:
+def _fresh_timestamps_locked(
+    key: tuple[str, str], now: float, window_seconds: float
+) -> list[float]:
+    """Filtre et compacte les horodatages encore dans la fenêtre (verrou tenu)."""
+    timestamps = _login_failures.get(key)
+    if not timestamps:
+        return []
+    cutoff = now - window_seconds
+    fresh = [ts for ts in timestamps if ts > cutoff]
+    if fresh:
+        _login_failures[key] = fresh
+    else:
+        _login_failures.pop(key, None)
+    return fresh
+
+
+def _check_rate_limit(
+    key: tuple[str, str], *, max_entries: int, window_seconds: float
+) -> None:
     now = time.monotonic()
     with _rate_limit_lock:
         _maybe_purge_rate_limit_locked(now)
-        cutoff = now - RATE_LIMIT_WINDOW_SECONDS
-        timestamps = _login_failures.get(key)
-        if not timestamps:
-            return
-        fresh = [ts for ts in timestamps if ts > cutoff]
-        if fresh:
-            _login_failures[key] = fresh
-        else:
-            _login_failures.pop(key, None)
-        if len(fresh) >= RATE_LIMIT_MAX_FAILURES:
+        fresh = _fresh_timestamps_locked(key, now, window_seconds)
+        if len(fresh) >= max_entries:
             raise _rate_limited_error()
 
 
-def _record_login_failure(key: tuple[str, str]) -> None:
+def _record_rate_limit_entry(
+    key: tuple[str, str], *, max_entries: int, window_seconds: float
+) -> None:
     now = time.monotonic()
     with _rate_limit_lock:
         _maybe_purge_rate_limit_locked(now)
-        cutoff = now - RATE_LIMIT_WINDOW_SECONDS
-        timestamps = [ts for ts in _login_failures.get(key, []) if ts > cutoff]
+        timestamps = _fresh_timestamps_locked(key, now, window_seconds)
         timestamps.append(now)
-        if len(timestamps) > RATE_LIMIT_MAX_FAILURES * 2:
-            timestamps = timestamps[-RATE_LIMIT_MAX_FAILURES:]
+        if len(timestamps) > max_entries * 2:
+            timestamps = timestamps[-max_entries:]
         _login_failures[key] = timestamps
+
+
+def _check_and_record_rate_limit(
+    key: tuple[str, str], *, max_entries: int, window_seconds: float
+) -> None:
+    """Vérifie puis enregistre une tentative en une seule section critique."""
+    now = time.monotonic()
+    with _rate_limit_lock:
+        _maybe_purge_rate_limit_locked(now)
+        fresh = _fresh_timestamps_locked(key, now, window_seconds)
+        if len(fresh) >= max_entries:
+            raise _rate_limited_error()
+        fresh.append(now)
+        _login_failures[key] = fresh
+
+
+def _check_login_rate_limit(key: tuple[str, str]) -> None:
+    _check_rate_limit(
+        key,
+        max_entries=RATE_LIMIT_MAX_FAILURES,
+        window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+    )
+
+
+def _record_login_failure(key: tuple[str, str]) -> None:
+    _record_rate_limit_entry(
+        key,
+        max_entries=RATE_LIMIT_MAX_FAILURES,
+        window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+    )
+
+
+def _check_and_record_register_rate_limit(key: tuple[str, str]) -> None:
+    _check_and_record_rate_limit(
+        key,
+        max_entries=REGISTER_RATE_LIMIT_MAX,
+        window_seconds=REGISTER_RATE_LIMIT_WINDOW_SECONDS,
+    )
 
 
 def _reset_login_rate_limit(key: tuple[str, str]) -> None:
@@ -286,6 +360,14 @@ def _reset_login_rate_limit(key: tuple[str, str]) -> None:
 
 
 def _client_ip(request: Request) -> str:
+    # Railway (edge public) écrase X-Forwarded-For et recommande X-Real-IP
+    # pour le rate limiting par IP. On le préfère donc quand il est fourni,
+    # puis on retombe exactement sur l'ancien traitement X-Forwarded-For.
+    real_ip = request.headers.get("x-real-ip")
+    if real_ip is not None:
+        cleaned_real_ip = real_ip.strip()
+        if cleaned_real_ip:
+            return cleaned_real_ip
     forwarded_for = request.headers.get("x-forwarded-for")
     if forwarded_for is not None:
         parts = [part.strip() for part in forwarded_for.split(",")]
@@ -304,7 +386,11 @@ def _client_ip(request: Request) -> str:
 
 
 @router.post("/register", status_code=201)
-def register(payload: RegisterRequest) -> dict[str, Any]:
+def register(request: Request, payload: RegisterRequest) -> dict[str, Any]:
+    register_rate_key = ("register", _client_ip(request))
+    # Vérifié et enregistré avant toute requête DB et tout hachage Argon2.
+    _check_and_record_register_rate_limit(register_rate_key)
+
     try:
         with db.session_scope() as session:
             existing_id = session.scalar(
