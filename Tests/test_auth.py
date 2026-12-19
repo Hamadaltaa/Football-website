@@ -466,6 +466,104 @@ def test_login_rate_limit_uses_last_x_forwarded_for_value(client):
 
 
 # ---------------------------------------------------------------------------
+# Limitation des inscriptions (X-Real-IP prioritaire)
+# ---------------------------------------------------------------------------
+
+
+def _post_register(client: TestClient, email: str, headers: dict[str, str] | None = None):
+    return client.post(
+        "/api/auth/register",
+        headers=headers,
+        json={
+            "email": email,
+            "password": VALID_PASSWORD,
+            "display_name": "Audit",
+        },
+    )
+
+
+def test_register_rate_limited_after_five_from_same_ip(client):
+    headers = {"X-Real-IP": "203.0.113.10"}
+
+    for index in range(5):
+        response = _post_register(client, f"limit{index}@example.com", headers)
+        assert response.status_code == 201, f"inscription {index + 1}: {response.text}"
+
+    blocked = _post_register(client, "limit-sixth@example.com", headers)
+
+    assert blocked.status_code == 429, blocked.text
+    detail = blocked.json()["detail"]
+    assert set(detail) == {"code", "message"}
+    assert detail["code"] == "RATE_LIMITED"
+    assert isinstance(detail["message"], str) and detail["message"]
+
+
+def test_register_rate_limit_isolated_by_ip(client):
+    blocked_headers = {"X-Real-IP": "203.0.113.10"}
+    for index in range(5):
+        response = _post_register(client, f"blocked{index}@example.com", blocked_headers)
+        assert response.status_code == 201, response.text
+
+    blocked = _post_register(client, "blocked-sixth@example.com", blocked_headers)
+    assert blocked.status_code == 429, blocked.text
+
+    other_ip = _post_register(
+        client,
+        "other-ip@example.com",
+        {"X-Real-IP": "203.0.113.11"},
+    )
+    assert other_ip.status_code == 201, other_ip.text
+
+
+def test_register_rate_limit_prefers_x_real_ip_over_forwarded_for(client):
+    real_ip_headers = {"X-Real-IP": "203.0.113.20"}
+
+    for index in range(5):
+        response = _post_register(
+            client,
+            f"real-ip{index}@example.com",
+            {**real_ip_headers, "X-Forwarded-For": f"198.51.100.{index + 1}"},
+        )
+        assert response.status_code == 201, response.text
+
+    # Même X-Real-IP avec un X-Forwarded-For neuf : toujours bloqué.
+    blocked = _post_register(
+        client,
+        "real-ip-sixth@example.com",
+        {**real_ip_headers, "X-Forwarded-For": "198.51.100.200"},
+    )
+    assert blocked.status_code == 429, blocked.text
+    assert blocked.json()["detail"]["code"] == "RATE_LIMITED"
+
+    # X-Real-IP différent réutilisant le XFF de la première requête : autorisé.
+    allowed = _post_register(
+        client,
+        "real-ip-other@example.com",
+        {"X-Real-IP": "203.0.113.21", "X-Forwarded-For": "198.51.100.1"},
+    )
+    assert allowed.status_code == 201, allowed.text
+
+
+def test_register_rate_limited_response_is_identical_for_existing_and_new_email(client):
+    headers = {"X-Real-IP": "203.0.113.30"}
+    existing_email = "already.there@example.com"
+
+    for index in range(5):
+        email = existing_email if index == 0 else f"filler{index}@example.com"
+        response = _post_register(client, email, headers)
+        assert response.status_code == 201, response.text
+
+    existing = _post_register(client, existing_email, headers)
+    new = _post_register(client, "brand.new@example.com", headers)
+
+    assert existing.status_code == 429, existing.text
+    assert new.status_code == 429, new.text
+    assert existing.content == new.content
+    assert existing.json() == new.json()
+    assert existing.json()["detail"]["code"] == "RATE_LIMITED"
+
+
+# ---------------------------------------------------------------------------
 # Sécurité, non-régression et CORS
 # ---------------------------------------------------------------------------
 

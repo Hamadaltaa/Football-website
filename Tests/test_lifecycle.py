@@ -137,7 +137,7 @@ def test_cancelled_and_abandoned_arabic_labels_are_distinct():
     assert cancelled_ar == "ملغاة"
     assert abandoned_ar == "متوقفة"
 
-    # Les codes courts API-Football doivent réutiliser les mêmes libellés.
+    # Les codes courts football-data.org doivent réutiliser les mêmes libellés.
     assert localized_status_label("CANC", "ar") == cancelled_ar
     assert localized_status_label("ABD", "ar") == abandoned_ar
 

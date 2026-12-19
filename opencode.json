@@ -92,6 +92,7 @@
         { "action": "shell", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "python -m pytest*", "effect": "allow" },
         { "action": "shell", "resource": "py -3.13 -m pytest*", "effect": "allow" },
+        { "action": "shell", "resource": "py -m pytest*", "effect": "allow" },
         { "action": "subagent", "resource": "*", "effect": "deny" }
       ]
     },
@@ -114,6 +115,7 @@
         { "action": "shell", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "python -m pytest*", "effect": "allow" },
         { "action": "shell", "resource": "py -3.13 -m pytest*", "effect": "allow" },
+        { "action": "shell", "resource": "py -m pytest*", "effect": "allow" },
         { "action": "subagent", "resource": "*", "effect": "deny" }
       ]
     },

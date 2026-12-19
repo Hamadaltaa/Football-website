@@ -137,7 +137,11 @@ def test_favorites_rejects_tampered_and_expired_tokens(client):
     cases = {
         "tampered": _bearer(_tampered_token(valid_token)),
         "expired": _bearer(_encode_token(user_id, exp_offset=-3600)),
-        "wrong-key": _bearer(_encode_token(user_id, secret="wrong-secret-too-short")),
+        "wrong-key": _bearer(
+            _encode_token(
+                user_id, secret="wrong-secret-that-is-at-least-32-bytes-long"
+            )
+        ),
     }
     for name, headers in cases.items():
         response = client.get("/api/favorites", headers=headers)
