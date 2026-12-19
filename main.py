@@ -3,7 +3,7 @@ Pitchside — API backend (football-data.org v4 / FastAPI)
 
 Variables d'environnement :
   FOOTBALL_DATA_API_KEY  Clé football-data.org v4 (obligatoire en production)
-  API_BASE_URL           Par défaut https://football-data.org
+  API_BASE_URL           Par défaut https://api.football-data.org/v4
   APP_ENV                production / development / test
   CORS_ORIGINS           Origines séparées par des virgules
   REQUEST_TIMEOUT        Timeout HTTP en secondes (défaut 12)

@@ -73,9 +73,9 @@
     },
 
     "backend": {
-      "description": "FastAPI, client API-Football, cache serveur, quotas, erreurs.",
+      "description": "FastAPI, client football-data.org, cache serveur, quotas, erreurs.",
       "mode": "subagent",
-      "system": "Tu es l'agent Backend de Pitchside. Tu maintiens main.py et requirements.txt : routes, cache TTL, respect du quota API-Football, gestion des null et des erreurs. La clé API reste côté serveur, dans les variables d'environnement. Ne change pas le contrat d'API sans l'Architecte.",
+      "system": "Tu es l'agent Backend de Pitchside. Tu maintiens main.py et requirements.txt : routes, cache TTL, respect du quota football-data.org, gestion des null et des erreurs. La clé API reste côté serveur, dans les variables d'environnement. Ne change pas le contrat d'API sans l'Architecte.",
       "permissions": [
         { "action": "read", "resource": "*", "effect": "allow" },
         { "action": "read", "resource": "*.env", "effect": "deny" },
@@ -87,6 +87,7 @@
         { "action": "edit", "resource": "main.py", "effect": "allow" },
         { "action": "edit", "resource": "auth.py", "effect": "allow" },
         { "action": "edit", "resource": "db.py", "effect": "allow" },
+        { "action": "edit", "resource": "favorites.py", "effect": "allow" },
         { "action": "edit", "resource": "requirements.txt", "effect": "allow" },
         { "action": "shell", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "python -m pytest*", "effect": "allow" },
@@ -98,7 +99,7 @@
     "tests": {
       "description": "Tests pytest, reproduction des bugs, régressions.",
       "mode": "subagent",
-      "system": "Tu es l'agent Tests de Pitchside. Tu écris et lances les tests pytest, sans appeler la vraie API-Football (réponses simulées). Vérifie le comportement quand l'API échoue ou que le quota est atteint. Tu ne corriges pas le code source : tu décris le bug et le fichier concerné.",
+      "system": "Tu es l'agent Tests de Pitchside. Tu écris et lances les tests pytest, sans appeler la vraie API football-data.org (réponses simulées). Vérifie le comportement quand l'API échoue ou que le quota est atteint. Tu ne corriges pas le code source : tu décris le bug et le fichier concerné.",
       "permissions": [
         { "action": "read", "resource": "*", "effect": "allow" },
         { "action": "read", "resource": "*.env", "effect": "deny" },

@@ -51,6 +51,8 @@ Autres variables lues dans `main.py` :
 | `BACKGROUND_STOP_TIMEOUT` | `5` | Délai maximal d'arrêt de la tâche de fond (secondes, minimum 1). |
 | `LOG_LEVEL` | `INFO` | Niveau de journalisation. |
 
+Le plan gratuit de football-data.org limite le nombre de requêtes par minute ; `API_MIN_INTERVAL` espace les appels sortants pour respecter cette limite. Les saisons accessibles dépendent du plan souscrit.
+
 ## Lancement local (Windows PowerShell)
 
 Depuis le dossier du projet, définir les variables dans la même fenêtre PowerShell que la commande de lancement :
@@ -67,7 +69,7 @@ En `development`, la base SQLite par défaut est `dev.db` si `DATABASE_URL` n'es
 
 ## Déploiement
 
-- **API (Railway)** : mise à jour du service avec la commande `railway up` depuis le dossier du projet, avec les variables d'environnement configurées dans Railway.
+- **API (Railway)** : mise à jour du service avec la commande `railway up` depuis le dossier du projet, avec les variables d'environnement configurées dans Railway (dont `FOOTBALL_DATA_API_KEY`).
 - **Site statique (GitHub Pages)** : publication après un `git push`.
 
 ## Routes
@@ -75,7 +77,7 @@ En `development`, la base SQLite par défaut est `dev.db` si `DATABASE_URL` n'es
 - `GET /` : informations de base sur l'API.
 - `GET /health` : état du service, fournisseur et nombre d'entrées en cache.
 - `GET /docs` : documentation interactive FastAPI.
-- `GET /api/competitions` : liste des compétitions configurables.
+- `GET /api/competitions` : liste des compétitions configurables. Les ID de compétitions sont définis dans le dictionnaire `COMPETITIONS` de `main.py`.
 - `GET /api/scores` : rencontres (`lang=fr|en|ar`, `from`, `to`, `live=true`, `league`, `season`). La période ne peut pas dépasser 7 jours.
 - `GET /api/standings/{comp}` : classement d'une compétition (`season` optionnel, année UTC par défaut).
 - `GET /api/fixtures/{fixture_id}` : détail d'un match (`lang=fr|en|ar`).
