@@ -949,6 +949,8 @@ const LEAGUE_NAMES = {
   FL1: { fr: "Ligue 1", en: "Ligue 1", ar: "الدوري الفرنسي" },
   FL2: { fr: "Ligue 2", en: "Ligue 2", ar: "دوري الدرجة الثانية الفرنسي" },
   CL: { fr: "Ligue des champions", en: "Champions League", ar: "دوري أبطال أوروبا" },
+  EL: { fr: "Ligue Europa", en: "Europa League", ar: "الدوري الأوروبي" },
+  ECL: { fr: "Ligue Europa Conférence", en: "Conference League", ar: "دوري المؤتمر الأوروبي" },
 };
 
 /** [E] Calcul de gd fiable : API ou fallback gf - ga. */
