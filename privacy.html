@@ -45,9 +45,11 @@
         création du compte. Si vous utilisez les favoris en étant connecté : les équipes et compétitions
         que vous choisissez. Le mot de passe n'est jamais conservé en clair : seul un code d'empreinte
         (hash argon2) est enregistré. Pour limiter les tentatives de connexion répétées, l'adresse IP et
-        l'adresse e-mail utilisées sont gardées en mémoire quelques minutes, sans être enregistrées dans
-        la base de données. Comme tout hébergeur, Railway peut conserver des journaux techniques de
-        connexion (par exemple l'adresse IP).</p>
+        l'adresse e-mail utilisées sont gardées en mémoire pendant 15 minutes, sans être enregistrées
+        dans la base de données. Pour limiter les inscriptions, l'adresse IP est conservée en mémoire
+        pendant 1 heure, avec un maximum de 5 inscriptions par heure et par IP ; elle n'est pas
+        enregistrée dans la base de données. Comme tout hébergeur, Railway peut conserver des journaux
+        techniques de connexion (par exemple l'adresse IP).</p>
 
       <h2>3. Finalité</h2>
       <p>Créer et gérer votre compte, vous permettre de vous connecter et, lorsque vous êtes connecté,
@@ -59,25 +61,28 @@
 
       <h2>5. Hébergement et destinataires</h2>
       <p>Les données de votre compte sont hébergées chez Railway (API et base de données), sur des
-        serveurs situés aux États-Unis (région US East, Virginie). Le site lui-même (pages et fichiers)
-        est servi par GitHub Pages, qui peut enregistrer l'adresse IP des visiteurs. Les données de votre
-        compte ne sont communiquées à aucun autre tiers.</p>
+        serveurs situés aux États-Unis (région US East, Virginie). Le site lui-même (pages et fichiers
+        statiques) est servi par GitHub Pages, qui peut enregistrer l'adresse IP des visiteurs. Les
+        données de votre compte sont donc traitées aux États-Unis. Elles ne sont communiquées à aucun
+        autre tiers.</p>
 
       <h2>6. Stockage dans votre navigateur</h2>
-      <p>Le site n'utilise pas de cookies. Votre jeton de connexion (valable 7 jours), votre langue et
-        vos favoris sont enregistrés dans le stockage local de votre navigateur, sur cet appareil. Le
-        jeton est supprimé quand vous vous déconnectez ; vos favoris et votre langue restent sur
-        l'appareil. Lorsque vous êtes connecté, vos favoris sont aussi enregistrés sur votre compte pour
-        être retrouvés sur d'autres appareils.</p>
+      <p>Le site n'utilise pas de cookies, ni d'outils d'analyse, ni de publicité. Votre jeton de
+        connexion (valable 7 jours), votre langue et vos favoris sont enregistrés dans le stockage local
+        de votre navigateur, sur cet appareil. Le jeton est supprimé quand vous vous déconnectez ; vos
+        favoris et votre langue restent sur l'appareil. Sans compte, vos favoris sont stockés uniquement
+        sur cet appareil, dans le stockage local (localStorage) ; avec un compte, ils sont aussi
+        synchronisés avec votre compte sur le serveur, pour être retrouvés sur vos autres appareils.</p>
 
       <h2>7. Polices</h2>
       <p>Le site charge ses polices depuis Google Fonts ; Google reçoit donc l'adresse IP des visiteurs
         lors du chargement des pages.</p>
 
       <h2>8. Durée de conservation</h2>
-      <p>Vos données (y compris vos favoris enregistrés sur votre compte) sont conservées jusqu'à la
-        suppression de votre compte. Pour supprimer votre compte, écrivez à l'adresse de contact ; la
-        suppression est effectuée dans un délai de 30 jours.</p>
+      <p>Votre adresse e-mail et votre mot de passe haché (jamais conservé en clair) sont conservés
+        jusqu'à la suppression de votre compte, tout comme vos favoris enregistrés sur votre compte.
+        Pour supprimer votre compte, envoyez une demande par e-mail à
+        visionlabteam.contact@gmail.com ; la suppression est effectuée dans un délai de 30 jours.</p>
 
       <h2>9. Vos droits</h2>
       <p>Vous pouvez demander l'accès à vos données, leur rectification, leur suppression ou vous opposer
@@ -107,9 +112,10 @@
       <p>When creating an account: email address, password, username (optional) and account creation
         date. If you use favourites while logged in: the teams and competitions you choose. The password
         is never stored in plain text: only a fingerprint code (argon2 hash) is recorded. To limit
-        repeated login attempts, the IP address and email address used are kept in memory for a few
-        minutes and are not saved in the database. Like any host, Railway may keep technical connection
-        logs (for example the IP address).</p>
+        repeated login attempts, the IP address and email address used are kept in memory for 15
+        minutes and are not saved in the database. To limit sign-ups, the IP address is kept in memory
+        for 1 hour, with a maximum of 5 sign-ups per hour per IP; it is not saved in the database.
+        Like any host, Railway may keep technical connection logs (for example the IP address).</p>
 
       <h2>3. Purpose</h2>
       <p>To create and manage your account, allow you to log in and, when you are logged in, find your
@@ -121,23 +127,26 @@
 
       <h2>5. Hosting and recipients</h2>
       <p>Your account data is hosted by Railway (API and database), on servers located in the United
-        States (US East region, Virginia). The site itself (pages and files) is served by GitHub Pages,
-        which may record visitors' IP addresses. Your account data is not shared with any other third
-        party.</p>
+        States (US East region, Virginia). The site itself (pages and static files) is served by GitHub
+        Pages, which may record visitors' IP addresses. Your account data is therefore processed in the
+        United States. It is not shared with any other third party.</p>
 
       <h2>6. Storage in your browser</h2>
-      <p>The site does not use cookies. Your login token (valid for 7 days), your language and your
-        favourites are stored in your browser's local storage, on this device. The token is deleted when
-        you log out; your favourites and your language stay on the device. When you are logged in, your
-        favourites are also saved to your account so you can find them on other devices.</p>
+      <p>The site does not use cookies, analytics tools or advertising. Your login token (valid for 7
+        days), your language and your favourites are stored in your browser's local storage, on this
+        device. The token is deleted when you log out; your favourites and your language stay on the
+        device. Without an account, your favourites are stored only on this device, in the browser's
+        local storage (localStorage); with an account, they are also synchronised with your account on
+        the server, so you can find them on your other devices.</p>
 
       <h2>7. Fonts</h2>
       <p>The site loads its fonts from Google Fonts; Google therefore receives the IP addresses of
         visitors when pages are loaded.</p>
 
       <h2>8. Retention period</h2>
-      <p>Your data (including favourites saved to your account) is kept until your account is deleted.
-        To delete your account, write to the contact address; deletion is carried out within 30 days.</p>
+      <p>Your email address and hashed password (never kept in plain text) are kept until your account
+        is deleted, as are your favourites saved to your account. To delete your account, send a
+        request by email to visionlabteam.contact@gmail.com; deletion is carried out within 30 days.</p>
 
       <h2>9. Your rights</h2>
       <p>You can request access to your data, its rectification, its deletion, or object to its
@@ -166,8 +175,10 @@
       <p>عند إنشاء حساب: البريد الإلكتروني، كلمة المرور، اسم المستخدم (اختياري) وتاريخ إنشاء الحساب.
         وإذا استخدمت المفضلة وأنت مسجَّل الدخول: الفرق والمسابقات التي تختارها. لا تُحفظ كلمة المرور
         أبدًا كنص صريح: يُسجَّل فقط رمز بصمة (hash argon2). وللحد من محاولات تسجيل الدخول المتكررة،
-        يُحتفظ في الذاكرة لبضع دقائق بعنوان IP وعنوان البريد الإلكتروني المستخدمين، دون تسجيلهما في قاعدة
-        البيانات. وكأي مُضيف، قد يحتفظ Railway بسجلات تقنية للاتصال (مثل عنوان IP).</p>
+        يُحتفظ في الذاكرة لمدة 15 دقيقة بعنوان IP وعنوان البريد الإلكتروني المستخدمين، دون تسجيلهما في
+        قاعدة البيانات. وللحد من عمليات إنشاء الحسابات، يُحتفظ بعنوان IP في الذاكرة لمدة ساعة واحدة،
+        بحد أقصى 5 عمليات إنشاء حساب في الساعة لكل عنوان IP؛ ولا يُسجَّل في قاعدة البيانات. وكأي مُضيف،
+        قد يحتفظ Railway بسجلات تقنية للاتصال (مثل عنوان IP).</p>
 
       <h2>3. الغرض من المعالجة</h2>
       <p>إنشاء حسابك وإدارته وتمكينك من تسجيل الدخول، وعند تسجيل الدخول، استرجاع مفضلتك على أجهزتك
@@ -178,22 +189,25 @@
 
       <h2>5. الاستضافة والمستلمون</h2>
       <p>تُستضاف بيانات حسابك لدى Railway (واجهة برمجة التطبيقات وقاعدة البيانات)، على خوادم تقع في
-        الولايات المتحدة (منطقة US East، فرجينيا). أما الموقع نفسه (الصفحات والملفات) فتقدّمه GitHub
-        Pages، وقد تسجّل عناوين IP للزوار. ولا تُبلَّغ بيانات حسابك إلى أي جهة ثالثة أخرى.</p>
+        الولايات المتحدة (منطقة US East، فرجينيا). أما الموقع نفسه (الصفحات والملفات الثابتة) فتقدّمه
+        GitHub Pages، وقد تسجّل عناوين IP للزوار. وبناءً عليه تُعالَج بيانات حسابك في الولايات المتحدة.
+        ولا تُبلَّغ هذه البيانات إلى أي جهة ثالثة أخرى.</p>
 
       <h2>6. التخزين في متصفحك</h2>
-      <p>لا يستخدم الموقع ملفات تعريف الارتباط (كوكيز). يُحفظ رمز تسجيل الدخول الخاص بك (صالح لمدة 7
-        أيام) ولغتك ومفضلتك في التخزين المحلي لمتصفحك، على هذا الجهاز. ويُحذف الرمز عند تسجيل الخروج،
-        أما مفضلتك ولغتك فتبقيان على الجهاز. وعندما تكون مسجَّل الدخول، تُحفظ مفضلتك أيضًا في حسابك
-        لتجدها على أجهزة أخرى.</p>
+      <p>لا يستخدم الموقع ملفات تعريف الارتباط (كوكيز)، ولا أدوات تحليل، ولا أي إعلانات. يُحفظ رمز
+        تسجيل الدخول الخاص بك (صالح لمدة 7 أيام) ولغتك ومفضلتك في التخزين المحلي لمتصفحك، على هذا
+        الجهاز. ويُحذف الرمز عند تسجيل الخروج، أما مفضلتك ولغتك فتبقيان على الجهاز. ودون حساب،
+        تُخزَّن مفضلتك فقط على هذا الجهاز، في التخزين المحلي للمتصفح (localStorage)؛ وبالحساب، تُزامَن
+        مفضلتك أيضًا مع حسابك على الخادم، لتجدها على أجهزتك الأخرى.</p>
 
       <h2>7. الخطوط</h2>
       <p>يحمّل الموقع خطوطه من Google Fonts؛ وبناءً عليه يستلم Google عناوين IP للزوار عند تحميل
         الصفحات.</p>
 
       <h2>8. مدة الاحتفاظ بالبيانات</h2>
-      <p>تُحتفظ بياناتك (بما فيها المفضلة المحفوظة في حسابك) حتى حذف حسابك. لحذف حسابك، راسل عنوان
-        جهة الاتصال؛ ويتم الحذف خلال مهلة 30 يومًا.</p>
+      <p>يُحتفظ بالبريد الإلكتروني وكلمة المرور المخزَّنة في صورة بصمة (hash) — دون أن تُحفظ كلمة
+        المرور أبدًا كنص صريح — حتى حذف حسابك، وكذلك المفضلة المحفوظة في حسابك. لحذف حسابك، أرسل
+        طلبًا عبر البريد الإلكتروني إلى visionlabteam.contact@gmail.com؛ ويتم الحذف خلال مهلة 30 يومًا.</p>
 
       <h2>9. حقوقك</h2>
       <p>يمكنك طلب الاطلاع على بياناتك أو تصحيحها أو حذفها أو الاعتراض على معالجتها، عن طريق مراسلة
