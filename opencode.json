@@ -63,6 +63,7 @@
         { "action": "edit", "resource": "*", "effect": "deny" },
         { "action": "edit", "resource": "index.html", "effect": "allow" },
         { "action": "edit", "resource": "privacy.html", "effect": "allow" },
+        { "action": "edit", "resource": "mentions-legales.html", "effect": "allow" },
         { "action": "edit", "resource": "css/*", "effect": "allow" },
         { "action": "edit", "resource": "js/*", "effect": "allow" },
         { "action": "edit", "resource": "articles.json", "effect": "allow" },
