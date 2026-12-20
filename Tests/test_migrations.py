@@ -54,32 +54,14 @@ def _load_installed_alembic():
             del sys.modules["alembic"]
         from alembic import command
         from alembic.config import Config
+        from alembic.script import ScriptDirectory
     finally:
         sys.path[:] = saved_path
-    return command, Config
+    return command, Config, ScriptDirectory
 
 
-try:
-    command, Config = _load_installed_alembic()
-except ModuleNotFoundError as exc:  # pragma: no cover - dépend de l'environnement
-    command = None
-    Config = None
-    ALEMBIC_AVAILABLE = False
-    ALEMBIC_SKIP_REASON = (
-        "alembic n'est pas installé dans cet environnement "
-        f"({exc}) : installer requirements.txt pour exécuter les tests "
-        "de migration."
-    )
-else:
-    ALEMBIC_AVAILABLE = True
-    ALEMBIC_SKIP_REASON = ""
-
-# Un ImportError au niveau module interrompt toute la collecte pytest (les
-# tests existants ne s'exécutent plus). On marque donc uniquement les tests
-# dépendants d'Alembic comme « skipped » quand la dépendance manque.
-requires_alembic = pytest.mark.skipif(
-    not ALEMBIC_AVAILABLE, reason=ALEMBIC_SKIP_REASON
-)
+# Aucun skip : si Alembic manque, l'import échoue (ModuleNotFoundError).
+command, Config, ScriptDirectory = _load_installed_alembic()
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -89,6 +71,9 @@ import db  # noqa: E402
 ALEMBIC_INI = ROOT / "alembic.ini"
 ALEMBIC_DIR = ROOT / "alembic"
 BASELINE_REVISION = "0001_baseline"
+BASELINE_TABLES = ("users", "user_favorites")
+NEW_TABLES = ("clubs", "club_competitions", "players")
+BUSINESS_TABLES = BASELINE_TABLES + NEW_TABLES
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +155,14 @@ def _alembic_config() -> Config:
     return cfg
 
 
+def _alembic_head(cfg: Config) -> str:
+    """Révision de tête lue dynamiquement depuis le script Alembic."""
+
+    head = ScriptDirectory.from_config(cfg).get_current_head()
+    assert head is not None
+    return head
+
+
 def _table_names(database_path: Path) -> set[str]:
     engine = create_engine(_sqlite_url(database_path))
     try:
@@ -189,14 +182,19 @@ def _current_revision(database_path: Path) -> str | None:
         engine.dispose()
 
 
-def _schema_snapshot(database_path: Path) -> dict[str, dict]:
-    """Instantané stable du schéma des deux tables métier."""
+def _schema_snapshot(
+    database_path: Path, tables: tuple[str, ...] = BUSINESS_TABLES
+) -> dict[str, dict]:
+    """Instantané stable du schéma des tables demandées (existantes)."""
 
     engine = create_engine(_sqlite_url(database_path))
     try:
         inspector = inspect(engine)
+        existing = set(inspector.get_table_names())
         snapshot: dict[str, dict] = {}
-        for table in ("users", "user_favorites"):
+        for table in tables:
+            if table not in existing:
+                continue
             snapshot[table] = {
                 "columns": {
                     column["name"]: (str(column["type"]), column["nullable"])
@@ -260,11 +258,53 @@ def _assert_expected_schema(database_path: Path) -> None:
 
         tables = set(inspector.get_table_names())
         # Alembic ajoute sa propre table de versions : tolérée, mais rien
-        # d'autre que les deux tables métier.
-        assert tables - {"alembic_version"} == {"users", "user_favorites"}
+        # d'autre que les cinq tables métier.
+        assert tables - {"alembic_version"} == set(BUSINESS_TABLES)
 
-        _assert_models_match_columns(inspector, db.User)
-        _assert_models_match_columns(inspector, db.UserFavorite)
+        for model in (
+            db.User,
+            db.UserFavorite,
+            db.Club,
+            db.ClubCompetition,
+            db.Player,
+        ):
+            _assert_models_match_columns(inspector, model)
+
+        def table_ddl(table_name: str) -> str:
+            with engine.connect() as connection:
+                return connection.execute(
+                    text(
+                        "SELECT sql FROM sqlite_master "
+                        "WHERE type = 'table' AND name = :name"
+                    ),
+                    {"name": table_name},
+                ).scalar_one()
+
+        def unique_columns(table_name: str) -> set[tuple[str, ...]]:
+            # Selon la version de SQLAlchemy, SQLite peut exposer l'autoindex
+            # (nom ``sqlite_autoindex_...``) ou la contrainte nommée. On
+            # accepte les deux, en vérifiant les colonnes et le nom dans le
+            # DDL d'origine.
+            columns = {
+                tuple(constraint["column_names"])
+                for constraint in inspector.get_unique_constraints(table_name)
+            }
+            columns |= {
+                tuple(index["column_names"])
+                for index in inspector.get_indexes(table_name)
+                if index.get("unique")
+            }
+            return columns
+
+        def has_foreign_key(
+            table_name: str, column: str, referred_table: str
+        ) -> bool:
+            return any(
+                fk["constrained_columns"] == [column]
+                and fk["referred_table"] == referred_table
+                and fk["referred_columns"] == ["id"]
+                for fk in inspector.get_foreign_keys(table_name)
+            )
 
         users_indexes = {
             index["name"]: index for index in inspector.get_indexes("users")
@@ -282,59 +322,83 @@ def _assert_expected_schema(database_path: Path) -> None:
         assert favorites_indexes["ix_user_favorites_user_id"]["column_names"] == [
             "user_id"
         ]
+        assert ("user_id", "kind", "ref") in unique_columns("user_favorites")
+        assert has_foreign_key("user_favorites", "user_id", "users")
+        assert "uq_user_favorites_user_kind_ref" in table_ddl("user_favorites")
 
-        # Contrainte unique composite : selon la version de SQLAlchemy, SQLite
-        # peut exposer l'autoindex (nom ``sqlite_autoindex_...``) ou la
-        # contrainte nommée. On accepte les deux, en vérifiant toujours les
-        # colonnes et le nom dans le DDL d'origine.
-        unique_columns = {
-            tuple(constraint["column_names"])
-            for constraint in inspector.get_unique_constraints("user_favorites")
-        }
-        unique_columns |= {
-            tuple(index["column_names"])
-            for index in inspector.get_indexes("user_favorites")
-            if index.get("unique")
-        }
-        assert ("user_id", "kind", "ref") in unique_columns
+        # clubs : contrainte unique (provider, provider_id).
+        assert ("provider", "provider_id") in unique_columns("clubs")
+        assert "uq_clubs_provider_provider_id" in table_ddl("clubs")
 
-        foreign_keys = inspector.get_foreign_keys("user_favorites")
-        assert any(
-            fk["constrained_columns"] == ["user_id"]
-            and fk["referred_table"] == "users"
-            and fk["referred_columns"] == ["id"]
-            for fk in foreign_keys
+        # club_competitions : index, contrainte unique composite et FK clubs.
+        competitions_indexes = {
+            index["name"]: index
+            for index in inspector.get_indexes("club_competitions")
+        }
+        for index_name, column_name in (
+            ("ix_club_competitions_club_id", "club_id"),
+            ("ix_club_competitions_competition_code", "competition_code"),
+        ):
+            assert index_name in competitions_indexes
+            assert not competitions_indexes[index_name]["unique"]
+            assert competitions_indexes[index_name]["column_names"] == [
+                column_name
+            ]
+        assert ("club_id", "competition_code") in unique_columns(
+            "club_competitions"
+        )
+        assert has_foreign_key("club_competitions", "club_id", "clubs")
+        assert (
+            "uq_club_competitions_club_competition"
+            in table_ddl("club_competitions")
         )
 
-        with engine.connect() as connection:
-            ddl = connection.execute(
-                text(
-                    "SELECT sql FROM sqlite_master "
-                    "WHERE type = 'table' AND name = 'user_favorites'"
-                )
-            ).scalar_one()
-        assert "uq_user_favorites_user_kind_ref" in ddl
+        # players : index club_id, contrainte unique et FK clubs.
+        players_indexes = {
+            index["name"]: index for index in inspector.get_indexes("players")
+        }
+        assert "ix_players_club_id" in players_indexes
+        assert not players_indexes["ix_players_club_id"]["unique"]
+        assert players_indexes["ix_players_club_id"]["column_names"] == [
+            "club_id"
+        ]
+        assert ("provider", "provider_id") in unique_columns("players")
+        assert has_foreign_key("players", "club_id", "clubs")
+        assert "uq_players_provider_provider_id" in table_ddl("players")
     finally:
         engine.dispose()
 
 
 # ---------------------------------------------------------------------------
-# 1. upgrade head
+# 1. Chemin complet : upgrade 0001_baseline puis upgrade head
 # ---------------------------------------------------------------------------
 
 
-@requires_alembic
-def test_upgrade_head_creates_expected_schema_and_matches_models(
+def test_upgrade_path_baseline_to_head_creates_expected_schema(
     tmp_path, clean_db_env
 ):
     database_path = tmp_path / "pitchside_upgrade.db"
     _configure_migration_env(clean_db_env, database_path)
     cfg = _alembic_config()
+    head = _alembic_head(cfg)
+
+    command.upgrade(cfg, BASELINE_REVISION)
+    assert _table_names(database_path) - {"alembic_version"} == set(
+        BASELINE_TABLES
+    )
+    assert _current_revision(database_path) == BASELINE_REVISION
+    baseline_snapshot = _schema_snapshot(database_path, BASELINE_TABLES)
 
     command.upgrade(cfg, "head")
-
     _assert_expected_schema(database_path)
-    assert _current_revision(database_path) == BASELINE_REVISION
+    assert _table_names(database_path) - {"alembic_version"} == set(
+        BUSINESS_TABLES
+    )
+    assert _current_revision(database_path) == head
+    assert (
+        _schema_snapshot(database_path, BASELINE_TABLES)
+        == baseline_snapshot
+    )
 
     # ``alembic check`` compare les modèles (``db.Base.metadata``) à la base
     # réellement migrée : aucune opération ne doit être détectée.
@@ -346,33 +410,64 @@ def test_upgrade_head_creates_expected_schema_and_matches_models(
 # ---------------------------------------------------------------------------
 
 
-@requires_alembic
 def test_downgrade_base_removes_tables(tmp_path, clean_db_env):
     database_path = tmp_path / "pitchside_downgrade.db"
     _configure_migration_env(clean_db_env, database_path)
     cfg = _alembic_config()
 
     command.upgrade(cfg, "head")
-    assert {"users", "user_favorites"} <= _table_names(database_path)
+    assert set(BUSINESS_TABLES) <= _table_names(database_path)
 
     command.downgrade(cfg, "base")
 
     remaining = _table_names(database_path)
-    assert "users" not in remaining
-    assert "user_favorites" not in remaining
+    for table in BUSINESS_TABLES:
+        assert table not in remaining
     # La table de versions Alembic subsiste, mais ne contient plus de révision.
     assert _current_revision(database_path) is None
 
 
 # ---------------------------------------------------------------------------
-# 3. stamp sur une base créée par create_all()
+# 3. downgrade -1 depuis head : seules les tables de 0002 disparaissent
 # ---------------------------------------------------------------------------
 
 
-@requires_alembic
-def test_stamp_baseline_on_create_all_database(tmp_path, clean_db_env):
+def test_downgrade_minus_one_removes_new_tables(tmp_path, clean_db_env):
+    database_path = tmp_path / "pitchside_downgrade_minus_one.db"
+    _configure_migration_env(clean_db_env, database_path)
+    cfg = _alembic_config()
+    head = _alembic_head(cfg)
+
+    command.upgrade(cfg, "head")
+    assert _current_revision(database_path) == head
+    assert _table_names(database_path) - {"alembic_version"} == set(
+        BUSINESS_TABLES
+    )
+    baseline_snapshot = _schema_snapshot(database_path, BASELINE_TABLES)
+
+    command.downgrade(cfg, "-1")
+
+    remaining = _table_names(database_path)
+    assert remaining - {"alembic_version"} == set(BASELINE_TABLES)
+    for table in NEW_TABLES:
+        assert table not in remaining
+    assert _current_revision(database_path) == BASELINE_REVISION
+    assert (
+        _schema_snapshot(database_path, BASELINE_TABLES)
+        == baseline_snapshot
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. stamp head sur une base créée par create_all()
+# ---------------------------------------------------------------------------
+
+
+def test_stamp_head_on_create_all_database(tmp_path, clean_db_env):
     database_path = tmp_path / "pitchside_stamp.db"
     _configure_migration_env(clean_db_env, database_path)
+    cfg = _alembic_config()
+    head = _alembic_head(cfg)
 
     engine = create_engine(_sqlite_url(database_path))
     try:
@@ -380,25 +475,20 @@ def test_stamp_baseline_on_create_all_database(tmp_path, clean_db_env):
     finally:
         engine.dispose()
 
+    assert _table_names(database_path) == set(BUSINESS_TABLES)
     before = _schema_snapshot(database_path)
-    assert set(before) == {"users", "user_favorites"}
+    assert set(before) == set(BUSINESS_TABLES)
 
-    cfg = _alembic_config()
-    command.stamp(cfg, BASELINE_REVISION)
+    command.stamp(cfg, "head")
 
-    assert _current_revision(database_path) == BASELINE_REVISION
-    assert _schema_snapshot(database_path) == before
-
-    # Déjà à ``head`` : ``upgrade`` ne doit rejouer aucune migration et ne rien
-    # modifier.
-    command.upgrade(cfg, "head")
-
-    assert _current_revision(database_path) == BASELINE_REVISION
+    assert _current_revision(database_path) == head
+    # ``alembic check`` ne signale aucune différence après le stamp.
+    command.check(cfg)
     assert _schema_snapshot(database_path) == before
 
 
 # ---------------------------------------------------------------------------
-# 4. Priorité et normalisation de get_migration_database_url()
+# 5. Priorité et normalisation de get_migration_database_url()
 # ---------------------------------------------------------------------------
 
 
@@ -464,7 +554,7 @@ def test_migration_url_priority_and_normalization(clean_db_env):
 
 
 # ---------------------------------------------------------------------------
-# 5. Aucune URL/secret dans alembic.ini ni dans les sorties d'upgrade
+# 6. Aucune URL/secret dans alembic.ini ni dans les sorties d'upgrade
 # ---------------------------------------------------------------------------
 
 
@@ -483,19 +573,18 @@ def test_no_url_in_alembic_ini_or_logs(
         if "sqlalchemy.url" in line.lower():
             assert line.strip().startswith("#"), line
 
-    if not ALEMBIC_AVAILABLE:
-        pytest.skip(ALEMBIC_SKIP_REASON)
-
     marker = "pitchside_migration_marker_9c4f1a7e"
     database_path = tmp_path / f"{marker}.db"
     url = _configure_migration_env(clean_db_env, database_path)
+    cfg = _alembic_config()
+    head = _alembic_head(cfg)
 
     # ``env.py`` appelle fileConfig : on le neutralise ici pour conserver le
     # handler de ``caplog`` et capturer réellement les logs Alembic.
     monkeypatch.setattr(logging.config, "fileConfig", lambda *args, **kwargs: None)
     caplog.set_level(logging.INFO)
 
-    command.upgrade(_alembic_config(), "head")
+    command.upgrade(cfg, "head")
 
     captured = capsys.readouterr()
     combined = "\n".join((captured.out, captured.err, caplog.text))
@@ -505,12 +594,12 @@ def test_no_url_in_alembic_ini_or_logs(
     assert "secret" not in combined.lower()
 
     # L'upgrade a bien eu lieu malgré la capture (test non vide).
-    assert {"users", "user_favorites"} <= _table_names(database_path)
-    assert _current_revision(database_path) == BASELINE_REVISION
+    assert set(BUSINESS_TABLES) <= _table_names(database_path)
+    assert _current_revision(database_path) == head
 
 
 # ---------------------------------------------------------------------------
-# 6. .env.example : placeholders uniquement
+# 7. .env.example : placeholders uniquement
 # ---------------------------------------------------------------------------
 
 

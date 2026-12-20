@@ -9,12 +9,23 @@ from __future__ import annotations
 import os
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Iterator
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, create_engine
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    create_engine,
+    event,
+    false,
+)
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker, validates
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker, validates
 from sqlalchemy.pool import StaticPool
 
 
@@ -63,6 +74,107 @@ class UserFavorite(Base):
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
     )
+
+
+class Club(Base):
+    __tablename__ = "clubs"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_id", name="uq_clubs_provider_provider_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    short_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    founded: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stadium: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    website: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    coach: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    coach_nationality: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    crest_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    data_complete: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    last_updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    competitions: Mapped[list["ClubCompetition"]] = relationship(
+        "ClubCompetition",
+        back_populates="club",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    players: Mapped[list["Player"]] = relationship(
+        "Player",
+        back_populates="club",
+        passive_deletes=True,
+    )
+
+
+class ClubCompetition(Base):
+    __tablename__ = "club_competitions"
+    __table_args__ = (
+        UniqueConstraint(
+            "club_id",
+            "competition_code",
+            name="uq_club_competitions_club_competition",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    club_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("clubs.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    competition_code: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
+
+    club: Mapped["Club"] = relationship("Club", back_populates="competitions")
+
+
+class Player(Base):
+    __tablename__ = "players"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_id", name="uq_players_provider_provider_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    position: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    nationality: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    club_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("clubs.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    last_updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    club: Mapped["Club | None"] = relationship("Club", back_populates="players")
 
 
 _engine_lock = threading.Lock()
@@ -126,6 +238,14 @@ def get_migration_database_url() -> str:
     return _resolve_database_url()
 
 
+def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+
+
 def _create_engine_from_env() -> Engine:
     url = _resolve_database_url()
     kwargs: dict[str, object] = {"pool_pre_ping": True}
@@ -133,7 +253,10 @@ def _create_engine_from_env() -> Engine:
         kwargs["connect_args"] = {"check_same_thread": False}
         if ":memory:" in url or url in {"sqlite://", "sqlite:"}:
             kwargs["poolclass"] = StaticPool
-    return create_engine(url, **kwargs)
+    engine = create_engine(url, **kwargs)
+    if url.startswith("sqlite"):
+        event.listen(engine, "connect", _enable_sqlite_foreign_keys)
+    return engine
 
 
 def get_engine() -> Engine:

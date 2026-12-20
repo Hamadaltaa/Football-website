@@ -26,7 +26,41 @@ Pour utiliser le repli `DATABASE_URL` à la place de `MIGRATION_DATABASE_URL`,
 remplacez le nom de la variable par `DATABASE_URL` dans les exemples ci-dessous
 (même syntaxe Unix et PowerShell).
 
+## Déploiement : migrer d'abord, déployer l'API ensuite
+
+Ordre obligatoire pour toute mise en production ou mise à jour du schéma :
+
+1. appliquer les migrations sur la base avec la **chaîne directe Neon**
+   (`MIGRATION_DATABASE_URL`, hôte sans `-pooler`) :
+   `alembic upgrade head` ;
+2. déployer l'API **ensuite**, uniquement si la migration a réussi.
+
+Ce séquencement est nécessaire car le `lifespan` de l'API appelle encore
+`db.init_db()` (`create_all`). Déployer l'API avant la migration ferait créer
+les tables manquantes hors de la chaîne Alembic et ferait échouer la migration.
+
+Unix :
+
+```bash
+MIGRATION_DATABASE_URL='postgresql://<user>:<password>@<endpoint>.<region>.aws.neon.tech/<db>?sslmode=require' \
+  alembic upgrade head
+# puis seulement après succès : déployer l'API
+```
+
+PowerShell :
+
+```powershell
+$env:MIGRATION_DATABASE_URL = "postgresql://<user>:<password>@<endpoint>.<region>.aws.neon.tech/<db>?sslmode=require"
+alembic upgrade head
+if ($LASTEXITCODE -ne 0) { throw "Migration échouée : ne pas déployer l'API." }
+Remove-Item Env:MIGRATION_DATABASE_URL
+# puis seulement après succès : déployer l'API
+```
+
 ## Base neuve
+
+La chaîne complète `0001_baseline` → `0002_clubs_players` crée `users`,
+`user_favorites`, `clubs`, `club_competitions` et `players`.
 
 Unix :
 
@@ -61,28 +95,38 @@ Remove-Item Env:APP_ENV
 
 ## Base existante créée par `create_all` / `init_db()`
 
-Si la base existe déjà avec le schéma initial (créé par
-`Base.metadata.create_all` / `init_db()`), ne rejouez **jamais** `upgrade`
-sur cette base : marquez uniquement la révision de base comme appliquée.
+Si la base existe déjà avec un schéma créé par
+`Base.metadata.create_all` / `init_db()`, ne rejouez **jamais** `upgrade` sur
+les tables déjà créées.
 
-Unix :
+- Base créée avec les modèles actuels (toutes les tables, dont `clubs`,
+  `club_competitions` et `players`) : marquez directement `head`
+  (`0002_clubs_players`) comme appliquée.
+- Base créée avec le schéma initial uniquement (`users`, `user_favorites`) :
+  marquez `0001_baseline`, puis appliquez `alembic upgrade head` pour créer
+  `clubs`, `club_competitions` et `players`.
+
+Unix (base créée avec les modèles actuels) :
 
 ```bash
 MIGRATION_DATABASE_URL='postgresql://<user>:<password>@<endpoint>.<region>.aws.neon.tech/<db>?sslmode=require' \
-  alembic stamp 0001_baseline
+  alembic stamp head
 ```
 
-PowerShell :
+PowerShell (base créée avec les modèles actuels) :
 
 ```powershell
 $env:MIGRATION_DATABASE_URL = "postgresql://<user>:<password>@<endpoint>.<region>.aws.neon.tech/<db>?sslmode=require"
-alembic stamp 0001_baseline
+alembic stamp head
 Remove-Item Env:MIGRATION_DATABASE_URL
 ```
 
+Pour une base limitée au schéma initial, remplacez `head` par
+`0001_baseline` dans `stamp`, puis exécutez `alembic upgrade head`.
+
 Avant toute intervention en production : effectuez une sauvegarde de la base,
 puis vérifiez l'état (`alembic current`), puis appliquez `stamp` (jamais
-`upgrade` sur une base déjà créée par `create_all`).
+`upgrade` sur des tables déjà créées par `create_all`).
 
 ## Modifier le schéma
 
@@ -119,3 +163,9 @@ tables), et `compare_type=True` est actif dans les deux modes.
 
 Les migrations ne sont **jamais** lancées au démarrage de l'API (`lifespan`,
 `init_db()` ou route) : elles restent une étape d'exploitation explicite.
+
+Le `lifespan` appelle toutefois encore `db.init_db()` (`create_all`) : c'est
+pourquoi il faut **toujours migrer d'abord** (chaîne directe Neon via
+`MIGRATION_DATABASE_URL`, `alembic upgrade head`), **puis déployer l'API**.
+Déployer l'API avant la migration ferait créer les nouvelles tables par
+`create_all`, hors de la chaîne Alembic, et ferait échouer la migration.
