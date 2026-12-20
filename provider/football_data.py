@@ -1,0 +1,557 @@
+"""Fournisseur de clubs football-data.org v4.
+
+Implémentation autonome : ne dépend ni de main.py ni de db.py, et n'effectue
+aucun appel réseau à l'import ou à la construction.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from collections.abc import Awaitable, Callable
+from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any
+
+import httpx
+
+from .base import (
+    ProviderAccessDenied,
+    ProviderBadResponse,
+    ProviderClub,
+    ProviderError,
+    ProviderPlayer,
+    ProviderRateLimited,
+    ProviderUnavailable,
+)
+
+logger = logging.getLogger("pitchside.provider")
+
+DEFAULT_BASE_URL = "https://api.football-data.org/v4"
+DEFAULT_MIN_INTERVAL = 7.0
+DEFAULT_TIMEOUT = 12.0
+DEFAULT_MAX_RETRIES = 2
+
+BACKOFF_BASE_SECONDS = 1.0
+BACKOFF_MAX_SECONDS = 30.0
+RETRY_AFTER_MAX_SECONDS = 60.0
+
+# Limites alignées sur les colonnes de db.py.
+_CLUB_LIMITS = {
+    "name": 120,
+    "short_name": 60,
+    "country": 80,
+    "address": 255,
+    "stadium": 120,
+    "website": 255,
+    "coach": 120,
+    "coach_nationality": 80,
+    "crest_url": 255,
+}
+_PLAYER_LIMITS = {
+    "name": 120,
+    "position": 20,
+    "nationality": 80,
+}
+
+
+class _RequestLimiter:
+    """Sérialise les appels sortants avec un intervalle minimum."""
+
+    def __init__(
+        self,
+        min_interval: float,
+        sleep: Callable[[float], Awaitable[Any]],
+    ) -> None:
+        self.min_interval = max(0.0, min_interval)
+        self._sleep = sleep
+        self._lock = asyncio.Lock()
+        self._last_request = 0.0
+
+    async def wait_turn(self) -> None:
+        async with self._lock:
+            delay = self.min_interval - (time.monotonic() - self._last_request)
+            if delay > 0:
+                await self._sleep(delay)
+            self._last_request = time.monotonic()
+
+
+def _clean_text(value: Any, max_length: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if len(text) > max_length:
+        text = text[:max_length]
+    return text
+
+
+def _parse_positive_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = int(text)
+        except ValueError:
+            return None
+        return parsed if parsed > 0 else None
+    return None
+
+
+def _parse_founded(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_date(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        pass
+    normalized = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
+    try:
+        return datetime.fromisoformat(normalized).date()
+    except ValueError:
+        return None
+
+
+def _parse_retry_after(value: str | None) -> float | None:
+    """Parse Retry-After (secondes ou date HTTP), plafonné à 60 s."""
+    if value is None:
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    delay: float | None = None
+    try:
+        delay = float(raw)
+    except ValueError:
+        try:
+            target = parsedate_to_datetime(raw)
+        except (TypeError, ValueError):
+            return None
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=timezone.utc)
+        delay = (target - datetime.now(timezone.utc)).total_seconds()
+    if delay < 0:
+        delay = 0.0
+    return min(delay, RETRY_AFTER_MAX_SECONDS)
+
+
+def _backoff_delay(attempt: int) -> float:
+    return min(BACKOFF_BASE_SECONDS * (2**attempt), BACKOFF_MAX_SECONDS)
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+class FootballDataProvider:
+    """Fournisseur de clubs basé sur l'API football-data.org v4."""
+
+    name = "football-data"
+
+    # Codes Pitchside -> identifiants football-data.org v4 (plan gratuit).
+    _COMPETITION_IDS: dict[str, int] = {
+        "PL": 2021,
+        "CH": 2016,
+        "PD": 2014,
+        "SA": 2019,
+        "BL1": 2002,
+        "FL1": 2015,
+        "CL": 2001,
+    }
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient | None = None,
+        *,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        min_interval: float | None = None,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        sleep: Callable[[float], Awaitable[Any]] | None = None,
+        timeout: float | None = None,
+    ) -> None:
+        if base_url is None:
+            raw_base = (os.getenv("API_BASE_URL") or DEFAULT_BASE_URL).strip()
+            base_url = raw_base or DEFAULT_BASE_URL
+        self.base_url = base_url.rstrip("/")
+
+        if api_key is None:
+            api_key = os.getenv("FOOTBALL_DATA_API_KEY", "")
+        self._api_key = str(api_key).strip()
+
+        if min_interval is None:
+            min_interval = max(0.0, _env_float("API_MIN_INTERVAL", DEFAULT_MIN_INTERVAL))
+        self.min_interval = max(0.0, float(min_interval))
+
+        self.max_retries = max(0, int(max_retries))
+        self._sleep: Callable[[float], Awaitable[Any]] = sleep or asyncio.sleep
+
+        if timeout is None:
+            timeout = _env_float("REQUEST_TIMEOUT", DEFAULT_TIMEOUT)
+        self.timeout = float(timeout)
+
+        self._owns_client = client is None
+        if client is None:
+            client = httpx.AsyncClient(timeout=httpx.Timeout(self.timeout))
+        self._client = client
+        self._limiter = _RequestLimiter(self.min_interval, self._sleep)
+        self._closed = False
+
+    def supported_competitions(self) -> list[str]:
+        return list(self._COMPETITION_IDS)
+
+    async def aclose(self) -> None:
+        """Ferme le client HTTP créé par ce fournisseur (pas un client injecté)."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._owns_client:
+            await self._client.aclose()
+
+    async def __aenter__(self) -> FootballDataProvider:
+        return self
+
+    async def __aexit__(self, *_exc_info: Any) -> None:
+        await self.aclose()
+
+    async def get_competition_clubs(self, competition_code: str) -> list[ProviderClub]:
+        if not isinstance(competition_code, str) or competition_code not in self._COMPETITION_IDS:
+            valid = ", ".join(self._COMPETITION_IDS)
+            raise ValueError(
+                f"Compétition inconnue: {competition_code!r}. Codes valides: {valid}"
+            )
+        competition_id = self._COMPETITION_IDS[competition_code]
+        payload = await self._fetch_teams(competition_id)
+        return self._parse_clubs(payload, competition_code)
+
+    def _build_headers(self) -> dict[str, str]:
+        headers = {"Accept": "application/json"}
+        if self._api_key:
+            headers["X-Auth-Token"] = self._api_key
+        return headers
+
+    async def _fetch_teams(self, competition_id: int) -> dict[str, Any]:
+        url = f"{self.base_url}/competitions/{competition_id}/teams"
+        headers = self._build_headers()
+        attempts = self.max_retries + 1
+
+        for attempt in range(attempts):
+            await self._limiter.wait_turn()
+            try:
+                response = await self._client.get(url, headers=headers)
+            except httpx.TimeoutException:
+                logger.warning(
+                    "Timeout fournisseur competition_id=%s tentative=%s/%s",
+                    competition_id,
+                    attempt + 1,
+                    attempts,
+                )
+                if attempt >= attempts - 1:
+                    raise ProviderUnavailable(
+                        "Le fournisseur ne répond pas à temps."
+                    ) from None
+                await self._sleep(_backoff_delay(attempt))
+                continue
+            except httpx.RequestError:
+                logger.warning(
+                    "Erreur réseau fournisseur competition_id=%s tentative=%s/%s",
+                    competition_id,
+                    attempt + 1,
+                    attempts,
+                )
+                if attempt >= attempts - 1:
+                    raise ProviderUnavailable(
+                        "Erreur réseau lors de l'appel au fournisseur."
+                    ) from None
+                await self._sleep(_backoff_delay(attempt))
+                continue
+
+            status = response.status_code
+
+            if status == 403:
+                logger.error(
+                    "Accès refusé par le fournisseur competition_id=%s",
+                    competition_id,
+                )
+                raise ProviderAccessDenied("Accès refusé par le fournisseur.")
+
+            if status == 429:
+                retry_after = _parse_retry_after(response.headers.get("Retry-After"))
+                logger.warning(
+                    "Limite de débit fournisseur competition_id=%s tentative=%s/%s retry_after=%s",
+                    competition_id,
+                    attempt + 1,
+                    attempts,
+                    retry_after,
+                )
+                error = ProviderRateLimited(
+                    "Limite de débit du fournisseur atteinte.",
+                    retry_after=retry_after,
+                )
+                if attempt >= attempts - 1:
+                    raise error
+                delay = (
+                    retry_after
+                    if retry_after is not None
+                    else _backoff_delay(attempt)
+                )
+                await self._sleep(delay)
+                continue
+
+            if 500 <= status <= 599:
+                logger.warning(
+                    "Erreur serveur fournisseur competition_id=%s status=%s tentative=%s/%s",
+                    competition_id,
+                    status,
+                    attempt + 1,
+                    attempts,
+                )
+                if attempt >= attempts - 1:
+                    raise ProviderUnavailable(
+                        f"Fournisseur indisponible (HTTP {status})."
+                    )
+                await self._sleep(_backoff_delay(attempt))
+                continue
+
+            if 400 <= status <= 499:
+                # Autres 4xx (hors 403/429) : erreur cliente définitive, non réessayée.
+                logger.error(
+                    "Erreur cliente fournisseur competition_id=%s status=%s",
+                    competition_id,
+                    status,
+                )
+                raise ProviderError(f"Requête refusée par le fournisseur (HTTP {status}).")
+
+            if not 200 <= status <= 299:
+                logger.error(
+                    "Statut HTTP inattendu fournisseur competition_id=%s status=%s",
+                    competition_id,
+                    status,
+                )
+                raise ProviderBadResponse(
+                    f"Statut HTTP inattendu du fournisseur (HTTP {status})."
+                )
+
+            try:
+                payload = response.json()
+            except ValueError:
+                logger.error(
+                    "JSON invalide fournisseur competition_id=%s",
+                    competition_id,
+                )
+                raise ProviderBadResponse(
+                    "Réponse JSON invalide du fournisseur."
+                ) from None
+
+            if not isinstance(payload, dict) or not isinstance(payload.get("teams"), list):
+                logger.error(
+                    "Structure invalide fournisseur competition_id=%s",
+                    competition_id,
+                )
+                raise ProviderBadResponse(
+                    "Structure de réponse invalide du fournisseur."
+                )
+            return payload
+
+        # Inatteignable : la boucle lève toujours après la dernière tentative.
+        raise ProviderUnavailable("Fournisseur indisponible.")
+
+    def _parse_clubs(self, payload: dict[str, Any], competition_code: str) -> list[ProviderClub]:
+        clubs: list[ProviderClub] = []
+        seen_ids: set[int] = set()
+
+        for raw_team in payload.get("teams", []):
+            if not isinstance(raw_team, dict):
+                logger.warning(
+                    "Club ignoré (entrée non objet) competition=%s",
+                    competition_code,
+                )
+                continue
+
+            club_id = _parse_positive_int(raw_team.get("id"))
+            if club_id is None:
+                logger.warning(
+                    "Club ignoré (id invalide) competition=%s",
+                    competition_code,
+                )
+                continue
+            if club_id in seen_ids:
+                logger.warning(
+                    "Club ignoré (doublon) competition=%s provider_id=%s",
+                    competition_code,
+                    club_id,
+                )
+                continue
+
+            name = _clean_text(raw_team.get("name"), _CLUB_LIMITS["name"])
+            if name is None:
+                logger.warning(
+                    "Club ignoré (nom absent) competition=%s provider_id=%s",
+                    competition_code,
+                    club_id,
+                )
+                continue
+
+            seen_ids.add(club_id)
+
+            area = raw_team.get("area")
+            country = (
+                _clean_text(area.get("name"), _CLUB_LIMITS["country"])
+                if isinstance(area, dict)
+                else None
+            )
+
+            stadium = self._extract_stadium(raw_team.get("venue"))
+
+            coach = raw_team.get("coach")
+            if isinstance(coach, dict):
+                coach_name = _clean_text(coach.get("name"), _CLUB_LIMITS["coach"])
+                coach_nationality = _clean_text(
+                    coach.get("nationality"),
+                    _CLUB_LIMITS["coach_nationality"],
+                )
+            else:
+                coach_name = None
+                coach_nationality = None
+
+            players = self._parse_players(raw_team.get("squad"), club_id)
+
+            clubs.append(
+                ProviderClub(
+                    provider_id=club_id,
+                    name=name,
+                    short_name=_clean_text(
+                        raw_team.get("shortName"), _CLUB_LIMITS["short_name"]
+                    ),
+                    country=country,
+                    founded=_parse_founded(raw_team.get("founded")),
+                    address=_clean_text(
+                        raw_team.get("address"), _CLUB_LIMITS["address"]
+                    ),
+                    stadium=stadium,
+                    website=_clean_text(
+                        raw_team.get("website"), _CLUB_LIMITS["website"]
+                    ),
+                    coach=coach_name,
+                    coach_nationality=coach_nationality,
+                    crest_url=_clean_text(
+                        raw_team.get("crest"), _CLUB_LIMITS["crest_url"]
+                    ),
+                    players=players,
+                )
+            )
+
+        return clubs
+
+    @staticmethod
+    def _extract_stadium(value: Any) -> str | None:
+        if isinstance(value, str):
+            return _clean_text(value, _CLUB_LIMITS["stadium"])
+        if isinstance(value, dict):
+            return _clean_text(value.get("name"), _CLUB_LIMITS["stadium"])
+        return None
+
+    def _parse_players(self, raw_squad: Any, club_id: int) -> tuple[ProviderPlayer, ...]:
+        if not isinstance(raw_squad, list):
+            if raw_squad is not None:
+                logger.warning(
+                    "Effectif ignoré (non liste) provider_id=%s",
+                    club_id,
+                )
+            return ()
+
+        players: list[ProviderPlayer] = []
+        seen_ids: set[int] = set()
+
+        for raw_player in raw_squad:
+            if not isinstance(raw_player, dict):
+                logger.warning(
+                    "Joueur ignoré (entrée non objet) club=%s",
+                    club_id,
+                )
+                continue
+
+            player_id = _parse_positive_int(raw_player.get("id"))
+            if player_id is None:
+                logger.warning(
+                    "Joueur ignoré (id invalide) club=%s",
+                    club_id,
+                )
+                continue
+
+            name = _clean_text(raw_player.get("name"), _PLAYER_LIMITS["name"])
+            if name is None:
+                logger.warning(
+                    "Joueur ignoré (nom absent) club=%s provider_id=%s",
+                    club_id,
+                    player_id,
+                )
+                continue
+
+            if player_id in seen_ids:
+                logger.warning(
+                    "Joueur ignoré (doublon) club=%s provider_id=%s",
+                    club_id,
+                    player_id,
+                )
+                continue
+
+            seen_ids.add(player_id)
+            players.append(
+                ProviderPlayer(
+                    provider_id=player_id,
+                    name=name,
+                    position=_clean_text(
+                        raw_player.get("position"), _PLAYER_LIMITS["position"]
+                    ),
+                    date_of_birth=_parse_date(raw_player.get("dateOfBirth")),
+                    nationality=_clean_text(
+                        raw_player.get("nationality"),
+                        _PLAYER_LIMITS["nationality"],
+                    ),
+                )
+            )
+
+        return tuple(players)
+
+
+def create_provider(**kwargs: Any) -> FootballDataProvider:
+    """Fabrique enregistrée dans le registre pour ce fournisseur."""
+    return FootballDataProvider(**kwargs)
