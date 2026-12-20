@@ -18,6 +18,7 @@ Pitchside est un site de football (HTML/CSS/JS) associé à une API FastAPI. Les
 - `auth.py` : inscription, connexion, JWT, hachage Argon2 et limitation des tentatives.
 - `db.py` : modèles et accès base de données via SQLAlchemy (`User`, `UserFavorite`).
 - `favorites.py` : routes de favoris par compte.
+- `MIGRATIONS.md` : migrations de base de données avec Alembic (`alembic upgrade head`, `alembic stamp 0001_baseline`).
 - `index.html`, `js/app.js`, `css/` : interface du site.
 - `privacy.html` : politique de confidentialité trilingue.
 - `articles.json` : actualités affichées par le frontend.

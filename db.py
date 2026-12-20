@@ -70,6 +70,15 @@ _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
 
 
+def _normalize_database_url(database_url: str) -> str:
+    lowered = database_url.lower()
+    if lowered.startswith("postgres://"):
+        return "postgresql+psycopg://" + database_url[len("postgres://"):]
+    if lowered.startswith("postgresql://"):
+        return "postgresql+psycopg://" + database_url[len("postgresql://"):]
+    return database_url
+
+
 def _resolve_database_url() -> str:
     database_url = (os.getenv("DATABASE_URL") or "").strip()
     app_env = (os.getenv("APP_ENV") or "production").strip().lower()
@@ -79,12 +88,42 @@ def _resolve_database_url() -> str:
         raise RuntimeError(
             "La variable DATABASE_URL est absente (obligatoire hors development/test)."
         )
-    lowered = database_url.lower()
-    if lowered.startswith("postgres://"):
-        return "postgresql+psycopg://" + database_url[len("postgres://"):]
-    if lowered.startswith("postgresql://"):
-        return "postgresql+psycopg://" + database_url[len("postgresql://"):]
-    return database_url
+    return _normalize_database_url(database_url)
+
+
+def get_database_url() -> str:
+    """Retourne l'URL de base résolue pour l'application.
+
+    Réutilise exactement ``_resolve_database_url()`` : lecture de
+    ``DATABASE_URL``, repli sur ``sqlite:///./dev.db`` en
+    development/test, et conversion des préfixes ``postgres://`` /
+    ``postgresql://`` vers ``postgresql+psycopg://``.
+    """
+    return _resolve_database_url()
+
+
+def get_migration_database_url() -> str:
+    """Retourne l'URL de base résolue pour les migrations Alembic.
+
+    Ordre de priorité :
+
+    1. ``MIGRATION_DATABASE_URL`` si définie et non vide (après
+       ``.strip()``) : connexion directe, sans pooler ;
+    2. sinon ``DATABASE_URL`` si définie et non vide ;
+    3. sinon la logique de ``_resolve_database_url()`` (repli
+       ``sqlite:///./dev.db`` en development/test, ``RuntimeError`` sinon).
+
+    Applique la même normalisation que l'application : préfixes
+    ``postgres://`` / ``postgresql://`` (insensible à la casse) convertis
+    en ``postgresql+psycopg://``. L'URL n'est jamais journalisée.
+    """
+    migration_url = (os.getenv("MIGRATION_DATABASE_URL") or "").strip()
+    if migration_url:
+        return _normalize_database_url(migration_url)
+    database_url = (os.getenv("DATABASE_URL") or "").strip()
+    if database_url:
+        return _normalize_database_url(database_url)
+    return _resolve_database_url()
 
 
 def _create_engine_from_env() -> Engine:

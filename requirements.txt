@@ -5,3 +5,4 @@ psycopg[binary]>=3
 argon2-cffi
 pyjwt
 email-validator
+alembic>=1.13,<2
