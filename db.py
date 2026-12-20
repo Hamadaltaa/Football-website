@@ -6,6 +6,7 @@ afin de ne lire DATABASE_URL qu'à ce moment-là.
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from contextlib import contextmanager
@@ -27,6 +28,8 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker, validates
 from sqlalchemy.pool import StaticPool
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -297,9 +300,22 @@ def session_scope() -> Iterator[Session]:
         session.close()
 
 
+def _auto_create_tables_enabled() -> bool:
+    return os.getenv("AUTO_CREATE_TABLES", "").strip().lower() in {"1", "true", "yes"}
+
+
+# Règle : create_all n'est exécuté qu'en SQLite (dev/tests) ou si AUTO_CREATE_TABLES
+# vaut 1/true/yes. Sur une base gérée (ex. PostgreSQL), le schéma est géré par
+# Alembic et create_all est ignoré.
 def init_db() -> None:
     engine = get_engine()
-    Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite" or _auto_create_tables_enabled():
+        Base.metadata.create_all(bind=engine)
+    else:
+        logger.info(
+            "Schéma géré par Alembic (dialecte %s) : create_all ignoré.",
+            engine.dialect.name,
+        )
 
 
 def dispose_engine() -> None:
