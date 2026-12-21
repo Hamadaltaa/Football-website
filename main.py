@@ -28,6 +28,7 @@ import hmac
 import logging
 import os
 import time
+import urllib.parse
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -630,6 +631,26 @@ def _utc_date_to_timestamp(utc_date: str | None) -> int | None:
         return None
 
 
+def _safe_logo_url(value: Any) -> str | None:
+    """URL de logo fournie par le fournisseur, uniquement si HTTPS absolue valide.
+
+    Retourne l'adresse telle quelle (sans téléchargement, copie, ré-encodage ni proxy),
+    ou None si la valeur est absente, non textuelle ou malformée.
+    """
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(candidate)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        return None
+    return candidate
+
+
 def _as_dict(value: Any) -> dict[str, Any]:
     """Sous-objet JSON sûr: dict vide si absent ou malformé."""
     return value if isinstance(value, dict) else {}
@@ -670,11 +691,14 @@ def normalize_fixture(item: dict[str, Any], lang: str = "fr") -> dict[str, Any]:
         "timestamp": _utc_date_to_timestamp(utc_date),
         "competition": competition.get("name"),
         "competition_code": competition.get("code"),
+        "competition_logo": _safe_logo_url(competition.get("emblem")),
         "league_id": league_id,
         "country": country,
         "round": item.get("matchday"),
         "home_team": home_team.get("name"),
         "away_team": away_team.get("name"),
+        "home_logo": _safe_logo_url(home_team.get("crest")),
+        "away_logo": _safe_logo_url(away_team.get("crest")),
         "home_team_id": _team_id(home_team),
         "away_team_id": _team_id(away_team),
         "home_score": full_time.get("home"),
@@ -785,11 +809,13 @@ async def standings(
         "stale" if is_stale else "fresh-or-hit"
     )
 
+    competition_logo = _safe_logo_url(_as_dict(payload.get("competition")).get("emblem"))
+
     tables = payload.get("standings") or []
     # Ne garder que le tableau TOTAL (football-data.org v4 renvoie aussi HOME et AWAY).
     total_table = next((t for t in tables if t.get("type") == "TOTAL"), None)
     if total_table is None:
-        return {"season": season, "standings": []}
+        return {"season": season, "competition_logo": competition_logo, "standings": []}
 
     rows = []
     for item in total_table.get("table", []):
@@ -798,6 +824,7 @@ async def standings(
         rows.append({
             "position": item.get("position"),
             "team": team.get("name"),
+            "team_logo": _safe_logo_url(team.get("crest")),
             "team_id": _team_id(team),
             "played": item.get("playedGames"),
             "won": item.get("won"),
@@ -811,7 +838,7 @@ async def standings(
             "description": total_table.get("stage"),
         })
 
-    return {"season": season, "standings": rows}
+    return {"season": season, "competition_logo": competition_logo, "standings": rows}
 
 
 @app.get("/api/fixtures/{fixture_id}")
