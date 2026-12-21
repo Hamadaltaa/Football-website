@@ -1471,6 +1471,15 @@ main {
     width: auto;
   }
 
+  /* [T-logos-3] Logo du classement réduit à 20 px à 320 px. Le sélecteur
+     cible .cell-team (le <td>) et non .cell-team-col (le <th>), seul moyen
+     d'atteindre le logo réel ; le nom (.cell-team__name, ellipsis +
+     min-width: 0 hérités) reste lisible dans l'espace restant. */
+  .table .cell-team .logo--sm {
+    width: 20px;
+    height: 20px;
+  }
+
   .table .cell-hide-sm {
     display: none;
   }
@@ -1481,6 +1490,44 @@ main {
 
   .site-footer__links {
     gap: 14px;
+  }
+}
+
+/* [T-classement-320] Correctif mobile du classement (BLOQUANT #1) : à 320 px
+   les noms d'équipes étaient réduits à une lettre — les colonnes de stats à
+   34 px et l'étoile favori des lignes mangeaient la colonne équipe. On libère
+   de la place SANS passer le texte sous 12 px (0.75rem) et SANS masquer les
+   colonnes Pos / J / G / N / P / Pts (seules BP/BC/Diff, .cell-hide-sm,
+   restent masquées comme avant). */
+
+/* Sous 400 px : colonnes de stats (J, G, N, P, Pts) à 30 px au lieu de 34 px,
+   padding horizontal réduit à 2 px. La surface utile d'une cellule de stats
+   reste 26 px (30 − 2 − 2), identique à l'ancien 34 − 4 − 4 : en-têtes (12 px)
+   et chiffres tiennent donc exactement comme avant, mais chaque colonne rend
+   4 px à la colonne équipe (width: auto) → 20 px libérés au total. Ces
+   sélecteurs sont plus spécifiques que `.table th/td` (base) et placés après
+   la règle 34 px du @media (max-width: 480px) : même spécificité, plus bas
+   dans le fichier → l'emporte. `padding-inline` = propriété logique, neutre en
+   RTL comme en LTR (cohérent avec html[dir="rtl"] .table). */
+@media (max-width: 400px) {
+  .table th:not(.cell-pos):not(.cell-team-col) {
+    width: 30px;
+    padding-inline: 2px;
+  }
+
+  .table td:not(.cell-pos):not(.cell-team) {
+    padding-inline: 2px;
+  }
+}
+
+/* Sous 340 px : l'étoile favori des LIGNES du classement (rendue dans
+   td.cell-team, donc sous .table) est masquée pour laisser toute la place au
+   nom. Celle de l'EN-TÊTE de compétition vit dans .standings-card__head, HORS
+   .table : le sélecteur `.table .fav-btn` ne la cible pas, elle reste visible
+   et cliquable. */
+@media (max-width: 340px) {
+  .table .fav-btn {
+    display: none;
   }
 }
 
@@ -1979,4 +2026,92 @@ html[dir="rtl"] .favorites-chip__label {
   .chip-toggle {
     transition: none;
   }
+}
+
+/* 21. LOGOS (équipes & compétitions)
+   --------------------------------------------------------------------------
+   Composant .logo pour les champs API home_logo / away_logo / team_logo /
+   competition_logo (adresse https ou null). Quand l'adresse est null, le HTML
+   fournit .logo__fallback avec les initiales (déjà en majuscules pour le
+   latin). Dimensions fixes : aucune image ne déforme la mise en page.
+   Espacement : uniquement des propriétés logiques (compatible RTL).
+   -------------------------------------------------------------------------- */
+
+/* Conteneur : carré, contenu centré, non rétractable. Le fond du repli est
+   posé par le JS (logoFallback dans js/app.js) sur .logo__fallback ; le
+   backend ne fournit qu'une adresse https ou null, jamais de couleur. */
+.logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+/* Dimensions fixes : évitent tout décalage, image ou repli à initiales. */
+.logo--sm {
+  width: 24px;
+  height: 24px;
+}
+
+.logo--md {
+  width: 32px;
+  height: 32px;
+}
+
+.logo--lg {
+  width: 48px;
+  height: 48px;
+}
+
+/* Image du logo : remplit le conteneur sans déformation. display: block
+   supprime l'espace fantôme sous l'image en ligne. */
+.logo__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Repli sans logo : initiales centrées. var(--font-body) résout en "Cairo"
+   quand la page est en arabe (html[lang="ar"]). Aucun text-transform : le
+   contenu HTML est déjà en majuscules pour le latin, et forcer la casse
+   casserait l'arabe. */
+.logo__fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-body);
+  font-size: 0.75rem; /* valeur par défaut, ajustée par taille de logo */
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  color: var(--ink-strong); /* blanc lisible sur le fond inline ; surchargeable via color */
+}
+
+/* Initiales proportionnelles à la taille du logo. */
+.logo--sm .logo__fallback {
+  font-size: 0.625rem; /* 10px dans un logo de 24px */
+}
+
+.logo--md .logo__fallback {
+  font-size: 0.75rem; /* 12px dans un logo de 32px */
+}
+
+.logo--lg .logo__fallback {
+  font-size: 1rem; /* 16px dans un logo de 48px */
+}
+
+/* Lignes de classement (tableau) : le logo a une dimension fixe, le nom
+   d'équipe doit pouvoir rétrécir pour se tronquer (…) sans élargir le
+   tableau, y compris à 320px et en RTL (html[dir="rtl"] .table { direction:
+   rtl }). .cell-team__name conserve overflow: hidden / text-overflow:
+   ellipsis / white-space: nowrap ; min-width: 0 garantit le rétrécissement
+   en flex (le automatic minimum size d'un item flex serait sinon la largeur
+   du texte). */
+.table .cell-team__inner .cell-team__name {
+  min-width: 0;
 }

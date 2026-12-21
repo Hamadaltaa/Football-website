@@ -885,6 +885,122 @@ function teamColor(name) {
   return BADGE_COLORS[hash % BADGE_COLORS.length];
 }
 
+/* --------------------------------------------------------------------------
+   Logos (T-logos-2a) — équipes et compétitions
+
+   renderLogo est construit uniquement par le DOM (createElement, setAttribute,
+   textContent) : aucune adresse ni aucun nom ne transite par une chaîne HTML.
+   -------------------------------------------------------------------------- */
+
+/** [T-logos-2a] Tailles de logo : clé sûre → côté en pixels. Défaut "sm". */
+const LOGO_SIZES = { sm: 24, md: 32, lg: 48 };
+
+/** [T-logos-2a] Registre des logos en attente d'injection après un innerHTML :
+ *  clé générée (jamais une adresse ni un nom) → { url, name, size }. */
+const logoSlotRegistry = new Map();
+let logoSlotSeq = 0;
+
+/** [T-logos-2a] Teinte HSL déterministe : somme des codes des caractères
+ *  modulo 360 (jamais aléatoire). */
+function logoHue(name) {
+  const text = String(name ?? "");
+  let sum = 0;
+  for (let i = 0; i < text.length; i += 1) sum += text.charCodeAt(i);
+  return sum % 360;
+}
+
+/** [T-logos-2a] Initiales : première lettre de chacun des deux premiers mots
+ *  du nom (1 à 2 lettres) ; chaîne vide si le nom est absent. */
+function logoInitials(name) {
+  return String(name ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word.charAt(0))
+    .join("")
+    .toUpperCase();
+}
+
+/** [T-logos-2a] Repli : initiales sur fond HSL déterministe, masqué aux
+ *  lecteurs d'écran (le nom est affiché à côté du logo). */
+function logoFallback(name) {
+  const span = document.createElement("span");
+  span.className = "logo__fallback";
+  span.setAttribute("aria-hidden", "true");
+  span.textContent = logoInitials(name);
+  span.style.background = `hsl(${logoHue(name)}, 55%, 28%)`;
+  return span;
+}
+
+/** [T-logos-2a] Renvoie un élément DOM <span class="logo logo--sm|md|lg"> :
+ *  - url chaîne commençant par https:// → <img class="logo__img"> (lazy,
+ *    async, no-referrer, alt vide, width/height selon la taille) ; en cas
+ *    d'échec de chargement, l'img est remplacé par le repli à initiales sans
+ *    casser le DOM ;
+ *  - url null, absente, vide ou non-https → repli à initiales.
+ *  Seules les classes sm|md|lg sont acceptées (défaut "sm") : aucune valeur
+ *  arbitraire n'entre dans className. Ne lève jamais d'erreur. */
+function renderLogo(url, name, size = "sm") {
+  const sizeKey = typeof size === "string"
+    && Object.prototype.hasOwnProperty.call(LOGO_SIZES, size)
+    ? size
+    : "sm";
+  const px = LOGO_SIZES[sizeKey];
+
+  const wrap = document.createElement("span");
+  wrap.className = `logo logo--${sizeKey}`;
+
+  // Le contrat n'accepte que des adresses https absolues (ou null). La casse
+  // est ignorée : le serveur peut renvoyer une URL "HTTPS://..." telle quelle.
+  if (typeof url === "string" && url.toLowerCase().startsWith("https://")) {
+    const img = document.createElement("img");
+    img.className = "logo__img";
+    img.setAttribute("src", url);
+    img.setAttribute("alt", "");
+    img.setAttribute("width", String(px));
+    img.setAttribute("height", String(px));
+    img.setAttribute("loading", "lazy");
+    img.setAttribute("decoding", "async");
+    img.setAttribute("referrerpolicy", "no-referrer");
+    img.addEventListener("error", () => {
+      // Échec de chargement : bascule sur le repli, DOM intact.
+      img.replaceWith(logoFallback(name));
+    }, { once: true });
+    wrap.appendChild(img);
+  } else {
+    wrap.appendChild(logoFallback(name));
+  }
+  return wrap;
+}
+
+/** [T-logos-2a] Enregistre un logo (adresse + nom, côté mémoire) et renvoie un
+ *  ESPACE RÉSERVÉ à injecter dans les chaînes HTML : celui-ci ne contient qu'une
+ *  clé générée, jamais l'adresse ni le nom. */
+function logoSlotMarkup(url, name, size) {
+  logoSlotSeq += 1;
+  const key = `ls${logoSlotSeq}`;
+  logoSlotRegistry.set(key, { url: url ?? null, name: name ?? "", size });
+  return `<span class="logo-slot" data-logo-key="${key}"></span>`;
+}
+
+/** [T-logos-2a] Remplace chaque espace réservé .logo-slot sous root par le logo
+ *  correspondant (renderLogo). À appeler après tout innerHTML produisant des
+ *  emplacements ; les clés consommées sont retirées du registre. */
+function hydrateLogos(root) {
+  if (!root) return;
+  root.querySelectorAll(".logo-slot").forEach((slot) => {
+    const key = slot.getAttribute("data-logo-key");
+    const entry = key !== null ? logoSlotRegistry.get(key) : undefined;
+    logoSlotRegistry.delete(key);
+    if (!entry) {
+      slot.remove();
+      return;
+    }
+    slot.replaceWith(renderLogo(entry.url, entry.name, entry.size));
+  });
+}
+
 /** [9][G] adaptScores : regroupement par date, fuseau Casablanca, fallback statut réel. */
 function adaptScores(payload) {
   const rows = Array.isArray(payload) ? payload : payload?.scores ?? [];
@@ -930,11 +1046,15 @@ function adaptScores(payload) {
         name: row.home_team,
         short: teamShort(row.home_team),
         color: teamColor(row.home_team),
+        // [T-logos-2a] Logo fourni par l'API (https ou null).
+        logo: row.home_logo ?? null,
       },
       away: {
         name: row.away_team,
         short: teamShort(row.away_team),
         color: teamColor(row.away_team),
+        // [T-logos-2a] Logo fourni par l'API (https ou null).
+        logo: row.away_logo ?? null,
       },
       score: hasScore ? { home: homeScore, away: awayScore } : null,
     });
@@ -979,6 +1099,8 @@ function adaptStandings(payload, code) {
         team: name,
         short: teamShort(name),
         color: teamColor(name),
+        // [T-logos-2a] Logo de l'équipe fourni par l'API (https ou null).
+        logo: row.team_logo ?? null,
         played: toNumber(row.played) ?? 0,
         won: toNumber(row.won) ?? 0,
         drawn: toNumber(row.draw) ?? toNumber(row.drawn) ?? 0,
@@ -996,6 +1118,8 @@ function adaptStandings(payload, code) {
     id: code,
     name: LEAGUE_NAMES[code] ?? { fr: code, en: code, ar: code },
     season: payload?.season ?? currentSeason(),
+    // [T-logos-2a] Logo de la compétition (https ou null) ; payload tableau → null.
+    logo: payload?.competition_logo ?? null,
     rows,
   };
 }
@@ -1657,19 +1781,25 @@ function scoreMarkup(match) {
 function matchRowMarkup(match) {
   // L'étoile reste DANS la cellule d'équipe : .match-row est une grille à
   // 7 colonnes fixes, aucun enfant direct ne doit y être ajouté.
+  // [T-logos-2a] Même règle pour le logo : il vit dans la cellule d'équipe,
+  // à côté du nom — aucun enfant direct ajouté à .match-row.
   const homeStar = match.homeId != null
     ? favButtonMarkup("team", match.homeId, match.home.name)
     : "";
   const awayStar = match.awayId != null
     ? favButtonMarkup("team", match.awayId, match.away.name)
     : "";
+  // [T-logos-2a] Espaces réservés des logos (sm en liste) : la chaîne HTML ne
+  // contient qu'une clé générée ; adresse et nom restent dans le registre.
+  const homeLogo = logoSlotMarkup(match.home.logo, match.home.name, "sm");
+  const awayLogo = logoSlotMarkup(match.away.logo, match.away.name, "sm");
   return `
     <div class="match-row">
       <div class="match-row__info">${esc(match.time || "–")}</div>
       <div class="match-row__badge" style="background:${esc(match.home.color)}">${esc(match.home.short)}</div>
-      <div class="match-row__team match-row__team--home">${homeStar} <span class="match-row__team-name">${esc(match.home.name)}</span></div>
+      <div class="match-row__team match-row__team--home">${homeStar} ${homeLogo} <span class="match-row__team-name">${esc(match.home.name)}</span></div>
       <div class="match-row__score">${scoreMarkup(match)}</div>
-      <div class="match-row__team match-row__team--away"><span class="match-row__team-name">${esc(match.away.name)}</span> ${awayStar}</div>
+      <div class="match-row__team match-row__team--away"><span class="match-row__team-name">${esc(match.away.name)}</span> ${awayLogo} ${awayStar}</div>
       <div class="match-row__badge" style="background:${esc(match.away.color)}">${esc(match.away.short)}</div>
       <div class="match-row__status">${statusMarkup(match)}</div>
     </div>`;
@@ -1729,6 +1859,8 @@ function renderFixtures() {
       <h3 class="fixtures-card__day-title">${esc(day.label ?? fmtDay(day.date))}</h3>
       ${day.matches.map(matchRowMarkup).join("")}
     </section>`).join("");
+  // [T-logos-2a] Injecte les logos après le innerHTML (jamais dans la chaîne).
+  hydrateLogos(root);
 }
 
 function renderRibbon() {
@@ -1777,9 +1909,13 @@ function thCell(key, extraClass = "") {
 
 function standingsMarkupContent(competition) {
   const compName = loc(competition.name);
+  // [T-logos-2a] Logo de la compétition (md) dans l'en-tête de la carte, à
+  // côté du nom. L'ancien encadré vide .standings-card__crest est remplacé
+  // par le logo, ou par son repli à initiales si l'API n'en fournit pas.
+  const headLogo = logoSlotMarkup(competition.logo, compName, "md");
   const head = `
     <div class="standings-card__head">
-      <span class="standings-card__crest" aria-hidden="true"></span>
+      ${headLogo}
       ${favButtonMarkup("competition", competition.id, compName)}
       <h3 class="standings-card__title">${esc(compName)}</h3>
       <span class="standings-card__season">
@@ -1797,13 +1933,16 @@ function standingsMarkupContent(competition) {
     const star = row.teamId != null
       ? favButtonMarkup("team", row.teamId, row.team)
       : "";
+    // [T-logos-2a] Logo de l'équipe (sm) à côté du nom ; clé générée seule-
+    // ment dans la chaîne HTML (adresse et nom dans le registre).
+    const logo = logoSlotMarkup(row.logo, row.team, "sm");
     return `
       <tr>
         <td class="cell-pos">${esc(row.pos)}</td>
         <td class="cell-team">
           <span class="cell-team__inner">
             ${star}
-            <span class="team-dot" style="background:${esc(row.color)}" aria-hidden="true">${esc(row.short)}</span>
+            ${logo}
             <span class="cell-team__name">${esc(row.team)}</span>
           </span>
         </td>
@@ -1855,6 +1994,8 @@ function renderStandings() {
       : `<p class="fixtures-card__state">${esc(t("standings.empty"))}</p>`;
     return `<section class="standings-card" id="${sectionId}" data-standings-code="${code}">${content}</section>`;
   }).join("");
+  // [T-logos-2a] Injecte les logos après le innerHTML (jamais dans la chaîne).
+  hydrateLogos(root);
 
   if (state.standingsObserver) {
     state.standingsObserver.disconnect();
@@ -1869,6 +2010,8 @@ function renderStandingCard(code) {
   const data = state.data.standings[code];
   if (data) {
     section.innerHTML = standingsMarkupContent(data);
+    // [T-logos-2a] Injecte les logos après le innerHTML (jamais dans la chaîne).
+    hydrateLogos(section);
     section.removeAttribute("data-standings-code");
   } else if (state.standingsLoading.has(code)) {
     section.innerHTML = `<div class="skeleton" style="min-height:420px"></div>`;
