@@ -90,6 +90,8 @@ const I18N = {
     "table.pts.full": "Points",
     "footer.note":
       "Pitchside — scores en direct, actualités et classements de football.",
+          "footer.logos":
+      "Les logos et écussons appartiennent à leurs propriétaires respectifs. Pitchside n'est affilié à aucun club, ligue ou compétition.",
     "footer.about": "À propos",
      "footer.privacy": "Confidentialité",
      "footer.legal": "Mentions légales",
@@ -174,6 +176,8 @@ const I18N = {
     "table.ga.full": "Goals against", "table.gd.full": "Goal difference",
     "table.pts.full": "Points",
     "footer.note": "Pitchside — live scores, football news and league tables.",
+        "footer.logos":
+      "Logos and crests are the property of their respective owners. Pitchside is not affiliated with any club, league or competition.",
     "footer.about": "About",
      "footer.privacy": "Privacy",
      "footer.legal": "Legal notice",
@@ -257,6 +261,8 @@ const I18N = {
     "table.gf.full": "الأهداف المسجلة", "table.ga.full": "الأهداف المستقبلة",
     "table.gd.full": "فارق الأهداف", "table.pts.full": "النقاط",
     "footer.note": "بيتشسايد — نتائج مباشرة وأخبار وترتيب فرق كرة القدم.",
+        "footer.logos":
+      "الشعارات والشارات ملك لأصحابها المعنيين. موقع Pitchside غير تابع لأي نادٍ أو رابطة أو بطولة.",
     "footer.about": "من نحن",
      "footer.privacy": "الخصوصية",
      "footer.legal": "إشعار قانوني",
