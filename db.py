@@ -14,6 +14,7 @@ from datetime import date, datetime, timezone
 from typing import Iterator
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Date,
     DateTime,
@@ -81,13 +82,8 @@ class UserFavorite(Base):
 
 class Club(Base):
     __tablename__ = "clubs"
-    __table_args__ = (
-        UniqueConstraint("provider", "provider_id", name="uq_clubs_provider_provider_id"),
-    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    provider: Mapped[str] = mapped_column(String(32), nullable=False)
-    provider_id: Mapped[int] = mapped_column(Integer, nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     short_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
     country: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -97,7 +93,15 @@ class Club(Base):
     website: Mapped[str | None] = mapped_column(String(255), nullable=True)
     coach: Mapped[str | None] = mapped_column(String(120), nullable=True)
     coach_nationality: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    crest_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tla: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    colors: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    locked_fields: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    source: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     data_complete: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -153,22 +157,30 @@ class ClubCompetition(Base):
 
 class Player(Base):
     __tablename__ = "players"
-    __table_args__ = (
-        UniqueConstraint("provider", "provider_id", name="uq_players_provider_provider_id"),
-    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    provider: Mapped[str] = mapped_column(String(32), nullable=False)
-    provider_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    position: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
-    nationality: Mapped[str | None] = mapped_column(String(80), nullable=True)
     club_id: Mapped[int | None] = mapped_column(
         Integer,
         ForeignKey("clubs.id", ondelete="SET NULL"),
         index=True,
         nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    position: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    nationality: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    shirt_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    locked_fields: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    source: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
     )
     last_updated: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -178,6 +190,58 @@ class Player(Base):
     )
 
     club: Mapped["Club | None"] = relationship("Club", back_populates="players")
+
+
+class ClubExternalId(Base):
+    __tablename__ = "club_external_ids"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "provider_id",
+            name="uq_club_external_ids_provider_provider_id",
+        ),
+        UniqueConstraint(
+            "club_id",
+            "provider",
+            name="uq_club_external_ids_club_id_provider",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    club_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("clubs.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(50), nullable=False)
+    provider_id: Mapped[str] = mapped_column(String(100), nullable=False)
+
+
+class PlayerExternalId(Base):
+    __tablename__ = "player_external_ids"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "provider_id",
+            name="uq_player_external_ids_provider_provider_id",
+        ),
+        UniqueConstraint(
+            "player_id",
+            "provider",
+            name="uq_player_external_ids_player_id_provider",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    player_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("players.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(50), nullable=False)
+    provider_id: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
 _engine_lock = threading.Lock()

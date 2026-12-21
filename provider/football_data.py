@@ -48,7 +48,8 @@ _CLUB_LIMITS = {
     "website": 255,
     "coach": 120,
     "coach_nationality": 80,
-    "crest_url": 255,
+    "tla": 10,
+    "colors": 100,
 }
 _PLAYER_LIMITS = {
     "name": 120,
@@ -455,7 +456,7 @@ class FootballDataProvider:
 
             clubs.append(
                 ProviderClub(
-                    provider_id=club_id,
+                    provider_id=str(club_id),
                     name=name,
                     short_name=_clean_text(
                         raw_team.get("shortName"), _CLUB_LIMITS["short_name"]
@@ -471,8 +472,9 @@ class FootballDataProvider:
                     ),
                     coach=coach_name,
                     coach_nationality=coach_nationality,
-                    crest_url=_clean_text(
-                        raw_team.get("crest"), _CLUB_LIMITS["crest_url"]
+                    tla=_clean_text(raw_team.get("tla"), _CLUB_LIMITS["tla"]),
+                    colors=_clean_text(
+                        raw_team.get("clubColors"), _CLUB_LIMITS["colors"]
                     ),
                     players=players,
                 )
@@ -536,7 +538,7 @@ class FootballDataProvider:
             seen_ids.add(player_id)
             players.append(
                 ProviderPlayer(
-                    provider_id=player_id,
+                    provider_id=str(player_id),
                     name=name,
                     position=_clean_text(
                         raw_player.get("position"), _PLAYER_LIMITS["position"]

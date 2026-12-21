@@ -14,7 +14,7 @@ from typing import Protocol, runtime_checkable
 class ProviderPlayer:
     """Joueur normalisé, indépendant du fournisseur."""
 
-    provider_id: int
+    provider_id: str
     name: str
     position: str | None = None
     date_of_birth: date | None = None
@@ -25,7 +25,7 @@ class ProviderPlayer:
 class ProviderClub:
     """Club normalisé, indépendant du fournisseur."""
 
-    provider_id: int
+    provider_id: str
     name: str
     short_name: str | None = None
     country: str | None = None
@@ -35,7 +35,8 @@ class ProviderClub:
     website: str | None = None
     coach: str | None = None
     coach_nationality: str | None = None
-    crest_url: str | None = None
+    tla: str | None = None
+    colors: str | None = None
     players: tuple[ProviderPlayer, ...] = ()
 
     @property

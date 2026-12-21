@@ -113,6 +113,8 @@ def _full_team_payload(
                 "id": club_id,
                 "name": club_name,
                 "shortName": "TFC",
+                "tla": "TFC",
+                "clubColors": "Blue / White",
                 "area": {"name": country},
                 "venue": stadium,
                 "founded": 1990,
@@ -163,16 +165,21 @@ async def test_full_club_with_coach_and_three_players_is_complete():
     assert len(clubs) == 1
     club = clubs[0]
     assert isinstance(club, ProviderClub)
-    assert club.provider_id == 1
+    assert club.provider_id == "1"
+    assert isinstance(club.provider_id, str)
     assert club.name == "Test FC"
     assert club.country == "France"
     assert club.stadium == "Stade Test"
     assert club.coach == "Entraîneur Test"
+    assert club.tla == "TFC"
+    assert club.colors == "Blue / White"
+    assert not hasattr(club, "crest_url")
     assert club.is_complete is True
     assert len(club.players) == 3
     p1 = club.players[0]
     assert isinstance(p1, ProviderPlayer)
-    assert p1.provider_id == 101
+    assert p1.provider_id == "101"
+    assert isinstance(p1.provider_id, str)
     assert p1.name == "Joueur Test 1"
     assert p1.position == "Attaquant"
     assert p1.date_of_birth == date(1990, 1, 1)
@@ -228,11 +235,13 @@ async def test_player_null_or_invalid_fields_kept_with_none():
     club = (await provider.get_competition_clubs("FL1"))[0]
     assert len(club.players) == 2
     p1, p2 = club.players
-    assert p1.provider_id == 101
+    assert p1.provider_id == "101"
+    assert isinstance(p1.provider_id, str)
     assert p1.position is None
     assert p1.date_of_birth is None
     assert p1.nationality is None
-    assert p2.provider_id == 102
+    assert p2.provider_id == "102"
+    assert isinstance(p2.provider_id, str)
     assert p2.position == "Milieu"
     assert p2.date_of_birth == date(1991, 2, 2)
     assert p2.nationality == "Espagne"
@@ -252,7 +261,8 @@ async def test_entries_without_id_or_name_ignored_without_exception():
     provider, _ = _make_provider(handler)
     clubs = await provider.get_competition_clubs("FL1")
     assert len(clubs) == 1
-    assert clubs[0].provider_id == 1
+    assert clubs[0].provider_id == "1"
+    assert isinstance(clubs[0].provider_id, str)
     assert clubs[0].name == "Test FC"
 
 
@@ -267,7 +277,8 @@ async def test_duplicate_provider_id_kept_once_first():
     handler = _Handler([(200, payload, None)])
     provider, _ = _make_provider(handler)
     clubs = await provider.get_competition_clubs("FL1")
-    assert [c.provider_id for c in clubs] == [1, 2]
+    assert [c.provider_id for c in clubs] == ["1", "2"]
+    assert all(isinstance(c.provider_id, str) for c in clubs)
     assert clubs[0].name == "Test FC"
 
 
@@ -280,6 +291,8 @@ async def test_empty_strings_become_none_and_long_strings_truncated():
                 "area": {"name": "B" * 150},  # pays tronqué à 80
                 "venue": "C" * 200,  # stade tronqué à 120
                 "coach": {"name": "D" * 200, "nationality": ""},  # coach 120, nationalité vide
+                "tla": "H" * 30,  # tronqué à 10
+                "clubColors": "I" * 150,  # tronqué à 100
                 "squad": [
                     {
                         "id": 101,
@@ -300,6 +313,8 @@ async def test_empty_strings_become_none_and_long_strings_truncated():
     assert club.country == "B" * 80
     assert club.stadium == "C" * 120
     assert club.coach == "D" * 120
+    assert club.tla == "H" * 10
+    assert club.colors == "I" * 100
     assert len(club.players) == 1
     p = club.players[0]
     assert p.name == "E" * 120
@@ -515,6 +530,61 @@ async def test_field_mappings_area_name_to_country_venue_to_stadium():
     club = (await provider.get_competition_clubs("PD"))[0]
     assert club.country == "Espagne"
     assert club.stadium == "Stade Santiago"
+    assert not hasattr(club, "crest_url")
+
+
+async def test_tla_and_colors_mapped_from_payload_and_truncated():
+    payload = {
+        "teams": [
+            {
+                "id": 1,
+                "name": "Test FC",
+                "tla": "TFC",
+                "clubColors": "Red / White",
+            },
+            {
+                "id": 2,
+                "name": "Long Fields FC",
+                "tla": "A" * 25,
+                "clubColors": "B" * 150,
+            },
+            {
+                "id": 3,
+                "name": "Empty Fields FC",
+                "tla": "   ",
+                "clubColors": "",
+            },
+        ]
+    }
+    handler = _Handler([(200, payload, None)])
+    provider, _ = _make_provider(handler)
+    clubs = await provider.get_competition_clubs("FL1")
+    assert len(clubs) == 3
+    assert clubs[0].tla == "TFC"
+    assert clubs[0].colors == "Red / White"
+    assert clubs[1].tla == "A" * 10
+    assert clubs[1].colors == "B" * 100
+    assert clubs[2].tla is None
+    assert clubs[2].colors is None
+
+
+async def test_crest_payload_field_is_ignored_no_crest_url_attribute():
+    payload = {
+        "teams": [
+            {
+                "id": 1,
+                "name": "Test FC",
+                "crest": "https://testfc.example.com/crest.png",
+            }
+        ]
+    }
+    handler = _Handler([(200, payload, None)])
+    provider, _ = _make_provider(handler)
+    club = (await provider.get_competition_clubs("FL1"))[0]
+    assert not hasattr(club, "crest_url")
+    assert not hasattr(ProviderClub, "crest_url")
+    assert not hasattr(type(club), "crest_url")
+    assert club.provider_id == "1"
 
 
 # ===========================================================================
