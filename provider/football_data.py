@@ -10,6 +10,7 @@ import asyncio
 import logging
 import os
 import time
+import urllib.parse
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -22,8 +23,11 @@ from .base import (
     ProviderBadResponse,
     ProviderClub,
     ProviderError,
+    ProviderMatch,
     ProviderPlayer,
     ProviderRateLimited,
+    ProviderStandingRow,
+    ProviderStandings,
     ProviderUnavailable,
 )
 
@@ -171,6 +175,64 @@ def _backoff_delay(attempt: int) -> float:
     return min(BACKOFF_BASE_SECONDS * (2**attempt), BACKOFF_MAX_SECONDS)
 
 
+def _safe_logo_url(value: Any) -> str | None:
+    """URL de logo fournie par le fournisseur, uniquement si HTTPS absolue valide.
+
+    Retourne l'adresse telle quelle (sans téléchargement, copie, ré-encodage ni
+    proxy), ou None si la valeur est absente, non textuelle ou malformée.
+    """
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(candidate)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        return None
+    return candidate
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    """Sous-objet JSON sûr : dict vide si absent ou malformé."""
+    return value if isinstance(value, dict) else {}
+
+
+def _team_id(team: Any) -> int | None:
+    """Identifiant numérique d'équipe, None si absent ou malformé."""
+    if not isinstance(team, dict):
+        return None
+    value = team.get("id")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _utc_date_to_timestamp(utc_date: Any) -> int | None:
+    if not isinstance(utc_date, str) or not utc_date:
+        return None
+    try:
+        dt = datetime.fromisoformat(utc_date.replace("Z", "+00:00"))
+        return int(dt.timestamp())
+    except ValueError:
+        return None
+
+
+def _current_season() -> int:
+    """Saison football en cours : nouvelle saison à partir de juillet (UTC)."""
+    now = datetime.now(timezone.utc)
+    return now.year if now.month >= 7 else now.year - 1
+
+
 def _env_float(name: str, default: float) -> float:
     raw = os.getenv(name)
     if raw is None:
@@ -195,6 +257,7 @@ class FootballDataProvider:
         "FL1": 2015,
         "CL": 2001,
     }
+    _CODE_BY_ID: dict[int, str] = {v: k for k, v in _COMPETITION_IDS.items()}
 
     def __init__(
         self,
@@ -206,6 +269,7 @@ class FootballDataProvider:
         max_retries: int = DEFAULT_MAX_RETRIES,
         sleep: Callable[[float], Awaitable[Any]] | None = None,
         timeout: float | None = None,
+        limiter: Any | None = None,
     ) -> None:
         if base_url is None:
             raw_base = (os.getenv("API_BASE_URL") or DEFAULT_BASE_URL).strip()
@@ -231,7 +295,9 @@ class FootballDataProvider:
         if client is None:
             client = httpx.AsyncClient(timeout=httpx.Timeout(self.timeout))
         self._client = client
-        self._limiter = _RequestLimiter(self.min_interval, self._sleep)
+        if limiter is None:
+            limiter = _RequestLimiter(self.min_interval, self._sleep)
+        self._limiter = limiter
         self._closed = False
 
     def supported_competitions(self) -> list[str]:
@@ -261,25 +327,197 @@ class FootballDataProvider:
         payload = await self._fetch_teams(competition_id)
         return self._parse_clubs(payload, competition_code)
 
+    async def get_matches(
+        self,
+        competition_codes: list[str],
+        date_from: date,
+        date_to: date,
+    ) -> list[ProviderMatch]:
+        """Matchs normalisés sur une fenêtre de dates, en un seul appel HTTP."""
+        selected_ids: list[int] = []
+        seen_ids: set[int] = set()
+        for code in competition_codes or []:
+            if not isinstance(code, str):
+                continue
+            competition_id = self._COMPETITION_IDS.get(code)
+            if competition_id is None or competition_id in seen_ids:
+                continue
+            seen_ids.add(competition_id)
+            selected_ids.append(competition_id)
+
+        if not selected_ids:
+            return []
+
+        params = {
+            "dateFrom": date_from.isoformat(),
+            "dateTo": date_to.isoformat(),
+            "competitions": ",".join(str(competition_id) for competition_id in selected_ids),
+        }
+        payload = await self._get("/matches", params)
+
+        raw_matches = payload.get("matches")
+        if not isinstance(raw_matches, list):
+            raw_matches = []
+
+        matches: list[ProviderMatch] = []
+        for item in raw_matches:
+            if not isinstance(item, dict):
+                logger.warning("Match ignoré (entrée non objet)")
+                continue
+            competition = _as_dict(item.get("competition"))
+            competition_code = self._CODE_BY_ID.get(competition.get("id"))
+            if competition_code is None:
+                logger.warning(
+                    "Match ignoré (compétition non prise en charge) competition_id=%s",
+                    competition.get("id"),
+                )
+                continue
+            raw_utc_date = item.get("utcDate")
+            utc_date = raw_utc_date.strip() if isinstance(raw_utc_date, str) else ""
+            if not utc_date:
+                logger.debug("Match ignoré (date UTC absente, non textuelle ou vide)")
+                continue
+            matches.append(self._parse_match(item, competition_code, utc_date))
+
+        matches.sort(key=lambda match: _utc_date_to_timestamp(match.utc_date) or 0)
+        return matches
+
+    async def get_standings(
+        self, code: str, season: int | None = None
+    ) -> ProviderStandings:
+        """Classement normalisé d'une compétition pour une saison."""
+        if not isinstance(code, str) or code not in self._COMPETITION_IDS:
+            valid = ", ".join(self._COMPETITION_IDS)
+            raise ValueError(
+                f"Compétition inconnue: {code!r}. Codes valides: {valid}"
+            )
+        competition_id = self._COMPETITION_IDS[code]
+        params: dict[str, Any] | None = {"season": season} if season is not None else None
+        payload = await self._get(f"/competitions/{competition_id}/standings", params)
+
+        effective_season = season if season is not None else _current_season()
+        competition_logo = _safe_logo_url(
+            _as_dict(payload.get("competition")).get("emblem")
+        )
+
+        tables = payload.get("standings")
+        if not isinstance(tables, list):
+            tables = []
+        total_table = next(
+            (
+                table
+                for table in tables
+                if isinstance(table, dict) and table.get("type") == "TOTAL"
+            ),
+            None,
+        )
+
+        rows: list[ProviderStandingRow] = []
+        if total_table is not None:
+            raw_table = total_table.get("table")
+            if not isinstance(raw_table, list):
+                raw_table = []
+            for item in raw_table:
+                if not isinstance(item, dict):
+                    continue
+                team = _as_dict(item.get("team"))
+                position = item.get("position")
+                if isinstance(position, bool) or not isinstance(position, int):
+                    logger.warning(
+                        "Ligne de classement ignorée (position invalide) competition=%s team_id=%s",
+                        code,
+                        _team_id(team),
+                    )
+                    continue
+                raw_team_name = team.get("name")
+                team_name = raw_team_name.strip() if isinstance(raw_team_name, str) else ""
+                if not team_name:
+                    logger.warning(
+                        "Ligne de classement ignorée (nom d'équipe invalide) competition=%s team_id=%s",
+                        code,
+                        _team_id(team),
+                    )
+                    continue
+                rows.append(
+                    ProviderStandingRow(
+                        position=position,
+                        team_name=team_name,
+                        team_tla=team.get("tla"),
+                        team_logo=_safe_logo_url(team.get("crest")),
+                        played=item.get("playedGames"),
+                        won=item.get("won"),
+                        draw=item.get("draw"),
+                        lost=item.get("lost"),
+                        goals_for=item.get("goalsFor"),
+                        goals_against=item.get("goalsAgainst"),
+                        goal_difference=item.get("goalDifference"),
+                        points=item.get("points"),
+                        team_id=_team_id(team),
+                        form=item.get("form"),
+                        description=total_table.get("stage"),
+                    )
+                )
+
+        return ProviderStandings(
+            competition_code=code,
+            season=effective_season,
+            competition_logo=competition_logo,
+            rows=rows,
+        )
+
+    def _parse_match(
+        self,
+        item: dict[str, Any],
+        competition_code: str,
+        utc_date: str,
+    ) -> ProviderMatch:
+        home_team = _as_dict(item.get("homeTeam"))
+        away_team = _as_dict(item.get("awayTeam"))
+        competition = _as_dict(item.get("competition"))
+        score = _as_dict(item.get("score"))
+        full_time = _as_dict(score.get("fullTime"))
+        status = item.get("status") or "SCHEDULED"
+        raw_id = item.get("id")
+        return ProviderMatch(
+            provider_id=str(raw_id) if raw_id is not None else "",
+            competition_code=competition_code,
+            utc_date=utc_date,
+            status=status,
+            matchday=item.get("matchday"),
+            home_name=home_team.get("name"),
+            home_tla=home_team.get("tla"),
+            home_logo=_safe_logo_url(home_team.get("crest")),
+            away_name=away_team.get("name"),
+            away_tla=away_team.get("tla"),
+            away_logo=_safe_logo_url(away_team.get("crest")),
+            home_score=full_time.get("home"),
+            away_score=full_time.get("away"),
+            minute=item.get("minute"),
+            competition_logo=_safe_logo_url(competition.get("emblem")),
+            home_team_id=_team_id(home_team),
+            away_team_id=_team_id(away_team),
+            venue=item.get("venue"),
+        )
+
     def _build_headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json"}
         if self._api_key:
             headers["X-Auth-Token"] = self._api_key
         return headers
 
-    async def _fetch_teams(self, competition_id: int) -> dict[str, Any]:
-        url = f"{self.base_url}/competitions/{competition_id}/teams"
+    async def _get(self, path: str, params: dict | None = None) -> dict:
+        url = f"{self.base_url}{path}"
         headers = self._build_headers()
         attempts = self.max_retries + 1
 
         for attempt in range(attempts):
             await self._limiter.wait_turn()
             try:
-                response = await self._client.get(url, headers=headers)
+                response = await self._client.get(url, headers=headers, params=params)
             except httpx.TimeoutException:
                 logger.warning(
-                    "Timeout fournisseur competition_id=%s tentative=%s/%s",
-                    competition_id,
+                    "Timeout fournisseur path=%s tentative=%s/%s",
+                    path,
                     attempt + 1,
                     attempts,
                 )
@@ -291,8 +529,8 @@ class FootballDataProvider:
                 continue
             except httpx.RequestError:
                 logger.warning(
-                    "Erreur réseau fournisseur competition_id=%s tentative=%s/%s",
-                    competition_id,
+                    "Erreur réseau fournisseur path=%s tentative=%s/%s",
+                    path,
                     attempt + 1,
                     attempts,
                 )
@@ -307,16 +545,16 @@ class FootballDataProvider:
 
             if status == 403:
                 logger.error(
-                    "Accès refusé par le fournisseur competition_id=%s",
-                    competition_id,
+                    "Accès refusé par le fournisseur path=%s",
+                    path,
                 )
                 raise ProviderAccessDenied("Accès refusé par le fournisseur.")
 
             if status == 429:
                 retry_after = _parse_retry_after(response.headers.get("Retry-After"))
                 logger.warning(
-                    "Limite de débit fournisseur competition_id=%s tentative=%s/%s retry_after=%s",
-                    competition_id,
+                    "Limite de débit fournisseur path=%s tentative=%s/%s retry_after=%s",
+                    path,
                     attempt + 1,
                     attempts,
                     retry_after,
@@ -337,8 +575,8 @@ class FootballDataProvider:
 
             if 500 <= status <= 599:
                 logger.warning(
-                    "Erreur serveur fournisseur competition_id=%s status=%s tentative=%s/%s",
-                    competition_id,
+                    "Erreur serveur fournisseur path=%s status=%s tentative=%s/%s",
+                    path,
                     status,
                     attempt + 1,
                     attempts,
@@ -353,16 +591,16 @@ class FootballDataProvider:
             if 400 <= status <= 499:
                 # Autres 4xx (hors 403/429) : erreur cliente définitive, non réessayée.
                 logger.error(
-                    "Erreur cliente fournisseur competition_id=%s status=%s",
-                    competition_id,
+                    "Erreur cliente fournisseur path=%s status=%s",
+                    path,
                     status,
                 )
                 raise ProviderError(f"Requête refusée par le fournisseur (HTTP {status}).")
 
             if not 200 <= status <= 299:
                 logger.error(
-                    "Statut HTTP inattendu fournisseur competition_id=%s status=%s",
-                    competition_id,
+                    "Statut HTTP inattendu fournisseur path=%s status=%s",
+                    path,
                     status,
                 )
                 raise ProviderBadResponse(
@@ -373,17 +611,17 @@ class FootballDataProvider:
                 payload = response.json()
             except ValueError:
                 logger.error(
-                    "JSON invalide fournisseur competition_id=%s",
-                    competition_id,
+                    "JSON invalide fournisseur path=%s",
+                    path,
                 )
                 raise ProviderBadResponse(
                     "Réponse JSON invalide du fournisseur."
                 ) from None
 
-            if not isinstance(payload, dict) or not isinstance(payload.get("teams"), list):
+            if not isinstance(payload, dict):
                 logger.error(
-                    "Structure invalide fournisseur competition_id=%s",
-                    competition_id,
+                    "Structure invalide fournisseur path=%s",
+                    path,
                 )
                 raise ProviderBadResponse(
                     "Structure de réponse invalide du fournisseur."
@@ -392,6 +630,18 @@ class FootballDataProvider:
 
         # Inatteignable : la boucle lève toujours après la dernière tentative.
         raise ProviderUnavailable("Fournisseur indisponible.")
+
+    async def _fetch_teams(self, competition_id: int) -> dict[str, Any]:
+        payload = await self._get(f"/competitions/{competition_id}/teams")
+        if not isinstance(payload.get("teams"), list):
+            logger.error(
+                "Structure invalide fournisseur competition_id=%s",
+                competition_id,
+            )
+            raise ProviderBadResponse(
+                "Structure de réponse invalide du fournisseur."
+            )
+        return payload
 
     def _parse_clubs(self, payload: dict[str, Any], competition_code: str) -> list[ProviderClub]:
         clubs: list[ProviderClub] = []
@@ -556,3 +806,4 @@ class FootballDataProvider:
 def create_provider(**kwargs: Any) -> FootballDataProvider:
     """Fabrique enregistrée dans le registre pour ce fournisseur."""
     return FootballDataProvider(**kwargs)
+

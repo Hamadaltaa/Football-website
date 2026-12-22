@@ -103,6 +103,7 @@ class ProviderMatch:
 
     provider_id: str
     competition_code: str
+    # utc_date est une chaîne ISO 8601 UTC, telle que renvoyée par le fournisseur.
     utc_date: str
     status: str
     matchday: int | None = None
@@ -116,6 +117,9 @@ class ProviderMatch:
     away_score: int | None = None
     minute: int | None = None
     competition_logo: str | None = None
+    home_team_id: int | None = None
+    away_team_id: int | None = None
+    venue: str | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +138,9 @@ class ProviderStandingRow:
     goals_against: int | None = None
     goal_difference: int | None = None
     points: int | None = None
+    team_id: int | None = None
+    form: str | None = None
+    description: str | None = None
 
 
 @dataclass(frozen=True)
