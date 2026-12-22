@@ -621,7 +621,7 @@ def test_competitions_endpoint_returns_free_plan_competitions(client):
     assert isinstance(competitions, list)
 
     codes = [competition["code"] for competition in competitions]
-    assert set(codes) == {"PL", "CH", "PD", "SA", "BL1", "FL1", "CL"}
+    assert set(codes) == {"PL", "DED", "PD", "SA", "BL1", "FL1", "CL"}
     assert {"SD", "SB", "BL2", "FL2", "EL", "ECL"}.isdisjoint(codes)
     assert len(codes) == len(set(codes))
     assert {"PL", "FL1", "PD", "BL1", "SA"}.issubset(codes)

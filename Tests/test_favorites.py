@@ -215,7 +215,7 @@ def test_put_favorites_replaces_all(client):
         headers=headers,
         json={
             "teams": [{"id": 2, "name": "B"}, {"id": 3, "name": "C"}],
-            "competitions": ["CH", "SA"],
+            "competitions": ["DED", "SA"],
         },
     )
 
@@ -224,7 +224,7 @@ def test_put_favorites_replaces_all(client):
     assert response.json() == {
         "favorites": {
             "teams": [{"id": 2, "name": "B"}, {"id": 3, "name": "C"}],
-            "competitions": ["CH", "SA"],
+            "competitions": ["DED", "SA"],
         }
     }
 
@@ -312,7 +312,7 @@ def test_put_favorites_at_limits(client):
         headers=headers,
         json={
             "teams": [{"id": i, "name": f"Team {i}"} for i in range(1, 31)],
-            "competitions": ["PL", "CH", "PD", "SD", "SA", "SB", "BL1", "BL2", "FL1", "FL2",
+            "competitions": ["PL", "DED", "PD", "SD", "SA", "SB", "BL1", "BL2", "FL1", "FL2",
                              "CL", "EL", "ECL"],
         },
     )
@@ -457,7 +457,7 @@ def test_favorites_isolated_between_users(client):
         headers=headers_b,
         json={
             "teams": [{"id": 2, "name": "Team B"}],
-            "competitions": ["CH"],
+            "competitions": ["DED"],
         },
     )
 
@@ -475,7 +475,7 @@ def test_favorites_isolated_between_users(client):
     assert response_b.json() == {
         "favorites": {
             "teams": [{"id": 2, "name": "Team B"}],
-            "competitions": ["CH"],
+            "competitions": ["DED"],
         }
     }
 
@@ -587,7 +587,7 @@ def test_competitions_endpoint_returns_free_plan_competitions(client):
     assert isinstance(competitions, list)
 
     codes = [competition["code"] for competition in competitions]
-    assert set(codes) == {"PL", "CH", "PD", "SA", "BL1", "FL1", "CL"}
+    assert set(codes) == {"PL", "DED", "PD", "SA", "BL1", "FL1", "CL"}
     assert {"SD", "SB", "BL2", "FL2", "EL", "ECL"}.isdisjoint(codes)
     assert len(codes) == len(set(codes))
     assert {"PL", "FL1", "PD", "BL1", "SA"}.issubset(codes)

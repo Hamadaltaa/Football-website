@@ -1071,7 +1071,7 @@ function adaptScores(payload) {
 
 const LEAGUE_NAMES = {
   PL: { fr: "Premier League", en: "Premier League", ar: "الدوري الإنجليزي الممتاز" },
-  CH: { fr: "Championship", en: "Championship", ar: "التشامبيونشيب" },
+  DED: { fr: "Eredivisie", en: "Eredivisie", ar: "الدوري الهولندي" },
   PD: { fr: "Liga", en: "LaLiga", ar: "الدوري الإسباني" },
   SD: { fr: "Liga 2", en: "LaLiga 2", ar: "الدوري الإسباني الدرجة الثانية" },
   SA: { fr: "Serie A", en: "Serie A", ar: "الدوري الإيطالي" },

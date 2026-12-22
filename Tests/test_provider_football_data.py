@@ -430,7 +430,7 @@ def test_supported_competitions_non_empty():
     provider, _ = _make_provider(_Handler([]))
     codes = provider.supported_competitions()
     assert isinstance(codes, list) and len(codes) > 0
-    assert set(codes) == {"PL", "CH", "PD", "SA", "BL1", "FL1", "CL"}
+    assert set(codes) == {"PL", "DED", "PD", "SA", "BL1", "FL1", "CL"}
 
 
 async def test_unsupported_code_raises_value_error_without_request():
@@ -466,7 +466,7 @@ async def test_unsupported_codes_raise_value_error_without_request(bad_code):
     "code,expected_id",
     [
         ("PL", 2021),
-        ("CH", 2016),
+        ("DED", 2003),
         ("PD", 2014),
         ("SA", 2019),
         ("BL1", 2002),

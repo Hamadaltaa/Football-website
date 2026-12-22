@@ -83,8 +83,7 @@ CORS_ORIGINS = [
 # IDs football-data.org v4. À ajuster dans ce dictionnaire si le fournisseur modifie son catalogue.
 COMPETITIONS: dict[str, dict[str, Any]] = {
     "PL": {"id": 2021, "name": "Premier League", "country": "England"},
-    "CH": {"id": 2016, "name": "Championship", "country": "England"},
-    "PD": {"id": 2014, "name": "La Liga", "country": "Spain"},
+    "DED": {"id": 2003, "name": "Eredivisie", "country": "Netherlands"},    "PD": {"id": 2014, "name": "La Liga", "country": "Spain"},
     "SA": {"id": 2019, "name": "Serie A", "country": "Italy"},
     "BL1": {"id": 2002, "name": "Bundesliga", "country": "Germany"},
     "FL1": {"id": 2015, "name": "Ligue 1", "country": "France"},
