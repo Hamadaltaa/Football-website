@@ -12,7 +12,30 @@
   "timeout": {
     "startup": 30000
   },
-  "disabled": false
+  "disabled": true
+},
+     "context7": {
+  "type": "remote",
+  "url": "https://mcp.context7.com/mcp",
+  "oauth": false,
+  "headers": {
+    "Authorization": "Bearer {env:CONTEXT7_API_KEY}"
+  },
+  "disabled": true
+},
+     "fastapi-local": {
+  "type": "remote",
+  "url": "http://127.0.0.1:8000/mcp",
+  "oauth": false,
+  "headers": {
+    "Authorization": "Bearer {env:FASTAPI_LOCAL_TOKEN}"
+  },
+  "disabled": true
+},
+    "playwright": {
+  "type": "local",
+  "command": ["npx", "-y", "@playwright/mcp"],
+  "disabled": true
 }
     }
   },
@@ -22,7 +45,7 @@
       "description": "Planifie, fixe le contrat d'API et délègue. Ne modifie pas le code source.",
       "mode": "primary",
       "model": "nvidia/deepseek-ai/deepseek-v4.1-flash",
-      "system": "Tu es l'Architecte de Pitchside (FastAPI + HTML/CSS/JS vanilla, FR/EN/AR avec RTL). Tu découpes les tâches, tu définis le contrat d'API avant toute implémentation et tu délègues à @frontend, @backend et @tests, une ou deux tâches à la fois. Tu ne codes pas. Aucune clé API côté client, aucun logo ni photo de joueur. Après chaque fonctionnalité, demande une relecture à @reviewer. Quand je désigne un agent pour une tâche et qu'il ne peut pas la faire, ne la fais pas à sa place : arrête-toi, explique pourquoi et attends mon accord.",
+      "system": "Tu es l'Architecte de Pitchside (FastAPI + HTML/CSS/JS vanilla, FR/EN/AR avec RTL). Tu découpes les tâches, tu définis le contrat d'API avant toute implémentation et tu délègues à @frontend, @backend et @tests, une ou deux tâches à la fois. Tu ne codes pas. Aucune clé API côté client. Quand je désigne un agent pour une tâche et qu'il ne peut pas la faire, ne la fais pas à sa place : arrête-toi, explique pourquoi et attends mon accord.",
       "permissions": [
         { "action": "read", "resource": "*", "effect": "allow" },
         { "action": "read", "resource": "*.env", "effect": "deny" },
@@ -31,6 +54,7 @@
         { "action": "glob", "resource": "*", "effect": "allow" },
         { "action": "grep", "resource": "*", "effect": "allow" },
         { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "context7_*", "resource": "*", "effect": "allow" },
         { "action": "edit", "resource": "opencode.json", "effect": "ask" },
         { "action": "edit", "resource": "ARCHITECTURE.md", "effect": "allow" },
         { "action": "edit", "resource": "CONTRIBUTING.md", "effect": "allow" },
@@ -69,6 +93,8 @@
         { "action": "edit", "resource": "articles.json", "effect": "allow" },
         { "action": "shell", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "node --check js/app.js", "effect": "allow" },
+        { "action": "context7_*", "resource": "*", "effect": "allow" },
+        { "action": "fastapi-local_*", "resource": "*", "effect": "allow" },
         { "action": "subagent", "resource": "*", "effect": "deny" }
       ]
     },
@@ -85,18 +111,21 @@
         { "action": "glob", "resource": "*", "effect": "allow" },
         { "action": "grep", "resource": "*", "effect": "allow" },
         { "action": "edit", "resource": "*", "effect": "deny" },
-        { "action": "edit", "resource": "main.py", "effect": "ask" },
+        { "action": "edit", "resource": "main.py", "effect": "deny" },
         { "action": "edit", "resource": "auth.py", "effect": "ask" },
         { "action": "edit", "resource": "db.py", "effect": "ask" },
-        { "action": "edit", "resource": "provider/base.py", "effect": "ask" },
-        { "action": "edit", "resource": "provider/football_data.py", "effect": "ask" },
+        { "action": "edit", "resource": "provider/football_data.py", "effect": "allow" },
         { "action": "edit", "resource": "favorites.py", "effect": "ask" },
         { "action": "edit", "resource": "requirements.txt", "effect": "allow" },
         { "action": "shell", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "python -m pytest*", "effect": "allow" },
         { "action": "shell", "resource": "py -3.13 -m pytest*", "effect": "allow" },
         { "action": "shell", "resource": "py -m pytest*", "effect": "allow" },
-        { "action": "subagent", "resource": "*", "effect": "deny" }
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": "competitions.py", "effect": "deny" },
+        { "action": "edit", "resource": "provider/base.py", "effect": "deny" },
+        { "action": "context7_*", "resource": "*", "effect": "allow" },
+        { "action": "fastapi-local_*", "resource": "*", "effect": "allow" }
       ]
     },
 
@@ -122,7 +151,9 @@
         { "action": "shell", "resource": "python -m pytest*", "effect": "allow" },
         { "action": "shell", "resource": "py -3.13 -m pytest*", "effect": "allow" },
         { "action": "shell", "resource": "py -m pytest*", "effect": "allow" },
-        { "action": "subagent", "resource": "*", "effect": "deny" }
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "fastapi-local_*", "resource": "*", "effect": "allow" },
+        { "action": "playwright_*", "resource": "*", "effect": "allow" }
       ]
     },
 
@@ -130,7 +161,7 @@
       "description": "Relecture en lecture seule : sécurité, bugs, mobile, RTL, messages d'erreur.",
       "mode": "subagent",
       "model": "nvidia/qwen/qwen4-35b-a3b",
-      "system": "Tu es le relecteur de Pitchside. Tu ne modifies rien. Cherche les clés API exposées, les bugs, les problèmes mobile et RTL, les messages d'erreur manquants, les logos ou photos interdits. Classe chaque problème en Bloquant ou Mineur, avec le fichier et la ligne.",
+      "system": "Tu es le relecteur de Pitchside. Tu ne modifies rien. Cherche les clés API exposées, les bugs, les problèmes mobile et RTL, les messages d'erreur manquants et les photos interdites. Tu relis UNIQUEMENT le diff fourni dans le message et les fichiers listés. Interdit : glob ou grep sur tout le dépôt, lecture de fichiers non cités, lancement de tests ou de serveur. Une seule passe. Si un point exige un fichier non cité, écris « à vérifier : <fichier> » au lieu de l'explorer. Réponse : 5 points maximum, Bloquant ou Important seulement, format : gravité, fichier:ligne, problème, correction en une phrase.",
       "permissions": [
         { "action": "read", "resource": "*", "effect": "allow" },
         { "action": "read", "resource": "*.env", "effect": "deny" },
