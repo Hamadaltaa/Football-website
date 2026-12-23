@@ -25,11 +25,13 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import inspect
 import logging
+import math
 import os
 import time
 import urllib.parse
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -44,6 +46,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 import auth
+import cache
 import competitions as competitions_catalog
 import db
 import favorites
@@ -81,6 +84,23 @@ PURGE_MAX_FAILURES = max(
     int(os.getenv("PURGE_MAX_CONSECUTIVE_FAILURES", os.getenv("PURGE_MAX_FAILURES", "3"))),
 )
 BACKGROUND_STOP_TIMEOUT = max(1.0, float(os.getenv("BACKGROUND_STOP_TIMEOUT", "5")))
+
+# Cache des réponses normalisées : durées adaptatives, stale-while-revalidate et backoff.
+SCORES_WINDOW_PRE_MINUTES = 10
+SCORES_WINDOW_POST_MINUTES = 150
+SCORES_TTL_ACTIVE = 60
+SCORES_TTL_ALL_FINISHED = 1800
+SCORES_TTL_MIN = 60
+SCORES_TTL_MAX = 3600
+SCORES_TTL_FALLBACK = 3600
+STANDINGS_TTL_ACTIVE = 300
+STANDINGS_TTL_IDLE = 21600
+STANDINGS_TTL_NO_DATA = 1800
+CACHE_STALE_TTL_ADAPTIVE = 86400
+BACKOFF_FIRST_SECONDS = 30
+BACKOFF_MAX_SECONDS = 300
+POLL_AFTER_MIN = 15
+POLL_AFTER_STALE_MARGIN = 5
 
 CORS_ORIGINS = [
     origin.strip()
@@ -215,8 +235,8 @@ class FootballDataClient:
 
 async def cached_api_call(request: Request, key: str, ttl: int, endpoint: str, params: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
     """Retourne (payload, stale); stale uniquement si le fournisseur échoue."""
-    cache: TTLCache = request.app.state.cache
-    cached = await cache.get(key)
+    legacy_cache: TTLCache = request.app.state.legacy_cache
+    cached = await legacy_cache.get(key)
     if cached is not None:
         await request.app.state.metrics.increment("cache_hits")
         return cached, False
@@ -225,13 +245,13 @@ async def cached_api_call(request: Request, key: str, ttl: int, endpoint: str, p
     try:
         payload = await api.get(endpoint, params)
     except HTTPException:
-        stale = await cache.get_stale(key)
+        stale = await legacy_cache.get_stale(key)
         if stale is None:
             raise
         await request.app.state.metrics.increment("stale_fallbacks")
         logger.warning("Serving stale cache after provider failure key=%s", key)
         return stale, True
-    await cache.set(key, payload, ttl)
+    await legacy_cache.set(key, payload, ttl)
     await request.app.state.metrics.increment("upstream_success")
     return payload, False
 
@@ -299,13 +319,20 @@ async def cached_provider_call(
     return data, updated_at, False
 
 
-async def purge_loop(cache: TTLCache, interval: int, max_failures: int = PURGE_MAX_FAILURES) -> None:
+async def purge_loop(
+    cache: TTLCache,
+    interval: int,
+    max_failures: int = PURGE_MAX_FAILURES,
+    legacy_cache: TTLCache | None = None,
+) -> None:
     """Purge périodique; erreurs journalisées, retries bornés, annulation propagée."""
     failures = 0
     while True:
         try:
             await asyncio.sleep(interval)
             removed = await cache.purge_expired()
+            if legacy_cache is not None:
+                removed += await legacy_cache.purge_expired()
             failures = 0
             if removed:
                 logger.info("Cache purge: %s entrées expirées supprimées", removed)
@@ -425,11 +452,61 @@ async def _close_resources_after_task(
         logger.info("Ressources différées fermées après la fin du worker")
 
 
+async def _wait_for_background_tasks(tasks: list[asyncio.Task[Any]]) -> None:
+    pending = {task for task in tasks if not task.done()}
+    if pending:
+        await asyncio.wait(pending)
+
+
+async def _close_resources_after_tasks(
+    tasks: list[asyncio.Task[Any]], resources: AsyncExitStack, app: FastAPI | None = None
+) -> None:
+    """Attend la fin de toutes les tâches restantes avant de fermer les ressources."""
+    pending = [task for task in tasks if not task.done()]
+    if not pending:
+        await resources.aclose()
+        if app is not None:
+            app.state.unclosed_resources = None
+            app.state.deferred_cleanup_task = None
+        logger.info("Ressources différées fermées après la fin du worker")
+        return
+    waiter = asyncio.create_task(
+        _wait_for_background_tasks(pending),
+        name="pitchside-background-tasks-wait",
+    )
+    await _close_resources_after_task(waiter, resources, app)
+
+
 async def _dispose_db_engine() -> None:
     try:
         db.dispose_engine()
     except Exception:
         logger.exception("Échec de la libération du moteur de base de données")
+
+
+async def _cache_entry_count(cache_store: Any) -> int:
+    """Nombre d'entrées du cache, compatible CacheStore et TTLCache legacy."""
+    if cache_store is None:
+        return 0
+    size = getattr(cache_store, "size", None)
+    if callable(size):
+        try:
+            result = size()
+            if inspect.isawaitable(result):
+                result = await result
+            return int(result)
+        except Exception:
+            pass
+    entries = getattr(cache_store, "_entries", None)
+    if isinstance(entries, dict):
+        return len(entries)
+    for attr in ("fallback", "primary"):
+        nested = getattr(cache_store, attr, None)
+        if nested is not None:
+            count = await _cache_entry_count(nested)
+            if count:
+                return count
+    return 0
 
 
 @asynccontextmanager
@@ -465,11 +542,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         resources.push_async_callback(_shielded_http_close, http_client)
 
-        cache = TTLCache()
+        cache_store = cache.create_cache_store()
+        resources.push_async_callback(cache_store.aclose)
+        legacy_cache = TTLCache()
         limiter = APIRequestLimiter(API_MIN_INTERVAL)
         app.state.http_client = http_client
-        app.state.cache = cache
+        app.state.cache = cache_store
+        app.state.legacy_cache = legacy_cache
         app.state.api = FootballDataClient(http_client, limiter)
+        app.state.failure_counts = {}
+        app.state.last_provider_errors = {}
+        app.state.matches_snapshot = {}
+        app.state.revalidate_tasks = set()
 
         provider = FootballDataProvider(
             base_url=API_BASE_URL,
@@ -481,31 +565,95 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.provider = provider
 
         purge_task = asyncio.create_task(
-            purge_loop(cache, CACHE_PURGE_INTERVAL),
+            purge_loop(
+                cache_store,
+                CACHE_PURGE_INTERVAL,
+                legacy_cache=legacy_cache,
+            ),
             name="pitchside-cache-purge",
         )
         app.state.purge_task = purge_task
         purge_task.add_done_callback(lambda completed: _log_purge_task_result(completed, app))
 
+        app.state.prewarm_task = None
+        if _prewarm_enabled():
+            prewarm_task = asyncio.create_task(_prewarm(app), name="pitchside-prewarm")
+            app.state.prewarm_task = prewarm_task
+            prewarm_task.add_done_callback(
+                lambda completed: _log_prewarm_task_result(completed, app)
+            )
+
         yield
     finally:
         app.state.shutting_down = True
+        background_tasks: list[asyncio.Task[Any]] = []
+        prewarm_task_ref = getattr(app.state, "prewarm_task", None)
+        if prewarm_task_ref is not None:
+            background_tasks.append(prewarm_task_ref)
+        revalidate_tasks = getattr(app.state, "revalidate_tasks", None)
+        if revalidate_tasks:
+            background_tasks.extend(list(revalidate_tasks))
         task = getattr(app.state, "purge_task", None)
-        if task is None:
+        if task is not None:
+            background_tasks.append(task)
+
+        if not background_tasks:
             await resources.aclose()
         else:
+            # Annulation groupée puis un seul délai global borné pour toutes les tâches.
+            for background_task in background_tasks:
+                background_task.cancel()
             try:
-                stopped = await stop_background_task(task, BACKGROUND_STOP_TIMEOUT)
+                await asyncio.wait(
+                    set(background_tasks),
+                    timeout=BACKGROUND_STOP_TIMEOUT,
+                )
             except asyncio.CancelledError:
-                cleanup = asyncio.create_task(_close_resources_after_task(task, resources, app), name="pitchside-deferred-resource-cleanup")
+                remaining = [t for t in background_tasks if not t.done()]
+                cleanup = asyncio.create_task(
+                    _close_resources_after_tasks(remaining, resources, app),
+                    name="pitchside-deferred-resource-cleanup",
+                )
                 cleanup.add_done_callback(_log_cleanup_task_result)
                 app.state.deferred_cleanup_task = cleanup
                 app.state.unclosed_resources = resources
                 raise
-            if stopped:
+
+            # Consomme les résultats des tâches terminées (sans détail sensible).
+            for background_task in background_tasks:
+                if not background_task.done():
+                    continue
+                try:
+                    background_task.result()
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:
+                    logger.error(
+                        "Une tâche de fond s'est terminée avec une erreur (%s)",
+                        type(exc).__name__,
+                    )
+
+            # Laisse les callbacks done s'exécuter (ex. suppression de revalidate_tasks).
+            await asyncio.sleep(0)
+            if isinstance(revalidate_tasks, set):
+                for background_task in background_tasks:
+                    if background_task.done():
+                        revalidate_tasks.discard(background_task)
+
+            remaining = [t for t in background_tasks if not t.done()]
+            if not remaining:
                 await resources.aclose()
             else:
-                cleanup = asyncio.create_task(_close_resources_after_task(task, resources, app), name="pitchside-deferred-resource-cleanup")
+                logger.critical(
+                    "Arrêt: %s tâche(s) de fond n'ont pas répondu à l'annulation après %.1fs; "
+                    "ressources maintenues ouvertes.",
+                    len(remaining),
+                    BACKGROUND_STOP_TIMEOUT,
+                )
+                cleanup = asyncio.create_task(
+                    _close_resources_after_tasks(remaining, resources, app),
+                    name="pitchside-deferred-resource-cleanup",
+                )
                 cleanup.add_done_callback(_log_cleanup_task_result)
                 app.state.deferred_cleanup_task = cleanup
                 app.state.unclosed_resources = resources
@@ -613,11 +761,11 @@ async def root():
 
 @app.get("/health")
 async def health(request: Request):
-    cache = getattr(request.app.state, "cache", None)
+    cache_store = getattr(request.app.state, "cache", None)
     return {
         "status": "ok",
         "provider": "football-data.org",
-        "cache_entries": await cache.size() if cache else 0,
+        "cache_entries": await _cache_entry_count(cache_store),
     }
 
 
@@ -643,7 +791,7 @@ async def metrics(request: Request):
         logger.debug("metrics access denied path=/metrics")
         raise HTTPException(status_code=404, detail="Not Found")
     data = await request.app.state.metrics.snapshot()
-    data["cache_entries"] = await request.app.state.cache.size()
+    data["cache_entries"] = await _cache_entry_count(request.app.state.cache)
     data["uptime_seconds"] = round(
         time.monotonic() - request.app.state.process_started_monotonic, 1
     ) if hasattr(request.app.state, "process_started_monotonic") else None
@@ -715,6 +863,198 @@ def localized_status_label(status: str, lang: str) -> str:
     labels = STATUS_LABELS.get(lang, STATUS_LABELS["fr"])
     key = (status or "").strip().upper()
     return labels.get(key, status)
+
+
+FINISHED_STATUSES = frozenset(
+    {
+        "FINISHED",
+        "FT",
+        "AET",
+        "PEN",
+        "AWARDED",
+        "AWD",
+        "WALKOVER",
+        "WO",
+        "CANCELLED",
+        "CANC",
+        "ABANDONED",
+        "ABD",
+    }
+)
+
+
+def _to_utc_datetime(value: Any) -> datetime | None:
+    """Convertit datetime aware/naive (UTC), timestamp numérique ou ISO en UTC."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(float(value), tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        normalized = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
+        try:
+            parsed = datetime.fromisoformat(normalized)
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    return None
+
+
+def _match_kickoff(match: Any) -> datetime | None:
+    if isinstance(match, dict):
+        for key in ("date", "utcDate", "utc_date"):
+            value = match.get(key)
+            if value is not None:
+                kickoff = _to_utc_datetime(value)
+                if kickoff is not None:
+                    return kickoff
+        if match.get("timestamp") is not None:
+            kickoff = _to_utc_datetime(match.get("timestamp"))
+            if kickoff is not None:
+                return kickoff
+        return None
+    for attr in ("utc_date", "date"):
+        value = getattr(match, attr, None)
+        if value is not None:
+            kickoff = _to_utc_datetime(value)
+            if kickoff is not None:
+                return kickoff
+    timestamp = getattr(match, "timestamp", None)
+    if timestamp is not None:
+        return _to_utc_datetime(timestamp)
+    return None
+
+
+def _match_status(match: Any) -> str:
+    if isinstance(match, dict):
+        status = match.get("status")
+    else:
+        status = getattr(match, "status", None)
+    if not isinstance(status, str):
+        return ""
+    return status.strip().upper()
+
+
+def _match_competition_code(match: Any) -> str | None:
+    if isinstance(match, dict):
+        code = match.get("competition_code")
+    else:
+        code = getattr(match, "competition_code", None)
+    if not isinstance(code, str):
+        return None
+    normalized = code.strip().upper()
+    return normalized or None
+
+
+def _active_windows(
+    matches: Any,
+    competition_code: str | None = None,
+) -> dict[date, tuple[datetime, datetime, bool]]:
+    """Fenêtres actives par jour UTC: (ouverture, fermeture, tous_termines)."""
+    if matches is None:
+        return {}
+    filter_code = None
+    if isinstance(competition_code, str) and competition_code.strip():
+        filter_code = competition_code.strip().upper()
+
+    grouped: dict[date, dict[str, Any]] = {}
+    for match in matches:
+        if filter_code is not None:
+            if _match_competition_code(match) != filter_code:
+                continue
+        kickoff = _match_kickoff(match)
+        if kickoff is None:
+            continue
+        day = kickoff.date()
+        finished = _match_status(match) in FINISHED_STATUSES
+        info = grouped.get(day)
+        if info is None:
+            grouped[day] = {
+                "first": kickoff,
+                "last": kickoff,
+                "all_finished": finished,
+            }
+        else:
+            if kickoff < info["first"]:
+                info["first"] = kickoff
+            if kickoff > info["last"]:
+                info["last"] = kickoff
+            if not finished:
+                info["all_finished"] = False
+
+    pre = timedelta(minutes=SCORES_WINDOW_PRE_MINUTES)
+    post = timedelta(minutes=SCORES_WINDOW_POST_MINUTES)
+    return {
+        day: (
+            info["first"] - pre,
+            info["last"] + post,
+            bool(info["all_finished"]),
+        )
+        for day, info in grouped.items()
+    }
+
+
+def compute_scores_ttl(matches: Any, now: Any) -> int:
+    """Durée de cache adaptative de /api/scores (fonction pure)."""
+    now_dt = _to_utc_datetime(now)
+    if now_dt is None:
+        return SCORES_TTL_FALLBACK
+    try:
+        windows = _active_windows(matches)
+    except TypeError:
+        return SCORES_TTL_FALLBACK
+    if not windows:
+        return SCORES_TTL_FALLBACK
+
+    active = [
+        all_finished
+        for start, end, all_finished in windows.values()
+        if start <= now_dt <= end
+    ]
+    if active:
+        return SCORES_TTL_ACTIVE if any(not finished for finished in active) else SCORES_TTL_ALL_FINISHED
+
+    next_opens = [
+        start for start, _end, _all_finished in windows.values() if start > now_dt
+    ]
+    if not next_opens:
+        return SCORES_TTL_FALLBACK
+    remaining = (min(next_opens) - now_dt).total_seconds()
+    ttl = math.ceil(remaining)
+    return int(min(SCORES_TTL_MAX, max(SCORES_TTL_MIN, ttl)))
+
+
+def compute_standings_ttl(code: str, matches: Any, now: Any) -> int:
+    """Durée de cache adaptative de /api/standings (fonction pure)."""
+    if matches is None:
+        return STANDINGS_TTL_NO_DATA
+    try:
+        match_list = list(matches)
+    except TypeError:
+        return STANDINGS_TTL_NO_DATA
+    if not match_list:
+        return STANDINGS_TTL_NO_DATA
+    if not isinstance(code, str) or not code.strip():
+        return STANDINGS_TTL_IDLE
+    now_dt = _to_utc_datetime(now)
+    if now_dt is None:
+        return STANDINGS_TTL_IDLE
+    windows = _active_windows(match_list, competition_code=code)
+    for start, end, _all_finished in windows.values():
+        if start <= now_dt <= end:
+            return STANDINGS_TTL_ACTIVE
+    return STANDINGS_TTL_IDLE
 
 
 def _utc_date_to_timestamp(utc_date: str | None) -> int | None:
@@ -872,6 +1212,430 @@ def _normalize_provider_match(match: ProviderMatch, lang: str = "fr") -> dict[st
     }
 
 
+def _normalize_provider_standings(
+    standings_data: ProviderStandings, season: int
+) -> dict[str, Any]:
+    competition_logo = _safe_logo_url(standings_data.competition_logo)
+    rows = []
+    for item in standings_data.rows:
+        rows.append(
+            {
+                "position": item.position,
+                "team": item.team_name,
+                "team_logo": _safe_logo_url(item.team_logo),
+                "team_id": item.team_id,
+                "played": item.played,
+                "won": item.won,
+                "draw": item.draw,
+                "lost": item.lost,
+                "goals_for": item.goals_for,
+                "goals_against": item.goals_against,
+                "goal_diff": item.goal_difference,
+                "points": item.points,
+                "form": item.form,
+                "description": item.description,
+            }
+        )
+    return {
+        "season": season,
+        "competition_logo": competition_logo,
+        "standings": rows,
+    }
+
+
+async def _apply_provider_failure(app: FastAPI, key: str, exc: ProviderError) -> HTTPException:
+    """Mémorise l'erreur traduite et arme un backoff exponentiel borné."""
+    translated = _provider_http_error(exc)
+    counts = getattr(app.state, "failure_counts", None)
+    if counts is None:
+        counts = {}
+        app.state.failure_counts = counts
+    count = counts.get(key, 0) + 1
+    counts[key] = count
+    delay = min(
+        BACKOFF_FIRST_SECONDS * (2 ** (count - 1)),
+        BACKOFF_MAX_SECONDS,
+    )
+    errors = getattr(app.state, "last_provider_errors", None)
+    if errors is None:
+        errors = {}
+        app.state.last_provider_errors = errors
+    errors[key] = (translated.status_code, translated.detail)
+    await app.state.cache.set_backoff(key, delay)
+    return translated
+
+
+async def _clear_provider_failure(app: FastAPI, key: str) -> None:
+    counts = getattr(app.state, "failure_counts", None)
+    if counts is not None:
+        counts.pop(key, None)
+    errors = getattr(app.state, "last_provider_errors", None)
+    if errors is not None:
+        errors.pop(key, None)
+    await app.state.cache.set_backoff(key, 0)
+
+
+def _remembered_provider_error(app: FastAPI, key: str) -> HTTPException:
+    errors = getattr(app.state, "last_provider_errors", None) or {}
+    remembered = errors.get(key)
+    if remembered is None:
+        return HTTPException(status_code=502, detail="Erreur du fournisseur football.")
+    status_code, detail = remembered
+    return HTTPException(status_code=status_code, detail=detail)
+
+
+async def _revalidate_cache_key(
+    app: FastAPI,
+    key: str,
+    fetch_and_prepare: Callable[[], Awaitable[tuple[Any, int]]],
+) -> None:
+    cache_store = app.state.cache
+    metrics = app.state.metrics
+    lock = cache_store.lock(key)
+    async with lock:
+        entry = await cache_store.get(key)
+        if entry is not None and entry.is_fresh():
+            return
+        if await cache_store.get_backoff(key) is not None:
+            return
+        try:
+            value, ttl = await fetch_and_prepare()
+        except asyncio.CancelledError:
+            raise
+        except ProviderError as exc:
+            await _apply_provider_failure(app, key, exc)
+            logger.warning(
+                "Revalidation en arrière-plan: échec fournisseur (%s)",
+                type(exc).__name__,
+            )
+            return
+        except Exception as exc:
+            logger.warning(
+                "Revalidation en arrière-plan échouée (%s)",
+                type(exc).__name__,
+            )
+            return
+        await cache_store.set(
+            key,
+            value,
+            ttl,
+            stale_ttl=CACHE_STALE_TTL_ADAPTIVE,
+        )
+        await metrics.increment("upstream_success")
+        await _clear_provider_failure(app, key)
+
+
+async def _maybe_schedule_revalidation(
+    app: FastAPI,
+    key: str,
+    fetch_and_prepare: Callable[[], Awaitable[tuple[Any, int]]],
+) -> None:
+    if getattr(app.state, "shutting_down", False):
+        return
+    cache_store = app.state.cache
+    if await cache_store.get_backoff(key) is not None:
+        return
+    if cache_store.lock(key).locked():
+        return
+    tasks = getattr(app.state, "revalidate_tasks", None)
+    if tasks is None:
+        tasks = set()
+        app.state.revalidate_tasks = tasks
+    task_name = f"pitchside-cache-revalidate:{key}"
+    for existing in tasks:
+        if not existing.done() and existing.get_name() == task_name:
+            return
+    # Revérification synchrone juste avant la création : aucun await entre les deux.
+    if getattr(app.state, "shutting_down", False):
+        return
+    task = asyncio.create_task(
+        _revalidate_cache_key(app, key, fetch_and_prepare),
+        name=task_name,
+    )
+    tasks.add(task)
+
+    def _done(completed: asyncio.Task[Any]) -> None:
+        tasks.discard(completed)
+        if completed.cancelled():
+            if getattr(app.state, "shutting_down", False):
+                logger.info("Revalidation en arrière-plan annulée pendant l'arrêt")
+            else:
+                logger.warning("Revalidation en arrière-plan annulée prématurément")
+            return
+        error = completed.exception()
+        if error is not None:
+            logger.error(
+                "Revalidation en arrière-plan terminée en erreur (%s)",
+                type(error).__name__,
+            )
+
+    task.add_done_callback(_done)
+
+
+async def _resolve_cached_entry(
+    app: FastAPI,
+    key: str,
+    fetch_and_prepare: Callable[[], Awaitable[tuple[Any, int]]],
+) -> tuple[cache.CacheEntry, bool]:
+    """Retourne (entrée de cache servie, stale) selon fraîcheur/SWR/backoff."""
+    cache_store = app.state.cache
+    metrics = app.state.metrics
+
+    entry = await cache_store.get(key)
+    if entry is not None:
+        if entry.is_fresh():
+            await metrics.increment("cache_hits")
+            return entry, False
+        await metrics.increment("cache_hits")
+        await _maybe_schedule_revalidation(app, key, fetch_and_prepare)
+        return entry, True
+
+    lock = cache_store.lock(key)
+    result_entry: cache.CacheEntry | None = None
+    result_stale = False
+    schedule_after_lock = False
+    async with lock:
+        entry = await cache_store.get(key)
+        if entry is not None:
+            if entry.is_fresh():
+                await metrics.increment("cache_hits")
+                result_entry, result_stale = entry, False
+            else:
+                await metrics.increment("cache_hits")
+                result_entry, result_stale = entry, True
+                schedule_after_lock = True
+        else:
+            await metrics.increment("cache_misses")
+            backoff = await cache_store.get_backoff(key)
+            if backoff is not None:
+                raise _remembered_provider_error(app, key)
+            try:
+                value, ttl = await fetch_and_prepare()
+            except ProviderError as exc:
+                translated = await _apply_provider_failure(app, key, exc)
+                stale_entry = await cache_store.get(key)
+                if stale_entry is not None and not stale_entry.is_fresh():
+                    await metrics.increment("stale_fallbacks")
+                    logger.warning("Serving stale cache after provider failure")
+                    result_entry, result_stale = stale_entry, True
+                elif stale_entry is not None:
+                    result_entry, result_stale = stale_entry, False
+                else:
+                    raise translated from exc
+            else:
+                await cache_store.set(
+                    key,
+                    value,
+                    ttl,
+                    stale_ttl=CACHE_STALE_TTL_ADAPTIVE,
+                )
+                await metrics.increment("upstream_success")
+                await _clear_provider_failure(app, key)
+                stored_entry = await cache_store.get(key)
+                if stored_entry is None:
+                    stored_at = time.time()
+                    stored_entry = cache.CacheEntry(
+                        value=value,
+                        stored_at=stored_at,
+                        expires_at=stored_at + ttl,
+                        stale_until=stored_at + ttl + CACHE_STALE_TTL_ADAPTIVE,
+                    )
+                result_entry, result_stale = stored_entry, False
+
+    if schedule_after_lock and result_stale:
+        await _maybe_schedule_revalidation(app, key, fetch_and_prepare)
+    assert result_entry is not None
+    return result_entry, result_stale
+
+
+def _entry_updated_at_iso(entry: cache.CacheEntry) -> str:
+    return datetime.fromtimestamp(entry.stored_at, tz=timezone.utc).isoformat()
+
+
+def _poll_after_value(entry: cache.CacheEntry, stale: bool) -> str:
+    remaining = math.ceil(entry.expires_at - time.time())
+    seconds = max(POLL_AFTER_MIN, remaining)
+    if stale:
+        seconds += POLL_AFTER_STALE_MARGIN
+    return str(int(seconds))
+
+
+def _apply_cache_headers(response: Response, entry: cache.CacheEntry, stale: bool) -> None:
+    response.headers["X-Pitchside-Cache"] = "stale" if stale else "fresh-or-hit"
+    response.headers["X-Pitchside-Updated-At"] = _entry_updated_at_iso(entry)
+    response.headers["X-Pitchside-Poll-After"] = _poll_after_value(entry, stale)
+
+
+async def _load_scores(
+    app: FastAPI,
+    *,
+    league_id: int | None,
+    start: date,
+    end: date,
+    live: bool,
+    lang: str,
+) -> tuple[list[dict[str, Any]], cache.CacheEntry, bool]:
+    live_suffix = "live" if live else "all"
+    if league_id is not None:
+        competition_code = competition_code_for_league(league_id)
+        if competition_code is None:
+            raise HTTPException(status_code=404, detail="Compétition inconnue.")
+        codes_actives = [competition_code]
+        cache_key = f"matches:{league_id}:{start}:{end}:{live_suffix}"
+    else:
+        codes_actives = [
+            competition.code
+            for competition in competitions_catalog.enabled_competitions()
+        ]
+        cache_key = f"matches:all:{start}:{end}:{live_suffix}"
+
+    provider: FootballDataProvider = app.state.provider
+
+    async def fetch_and_prepare() -> tuple[list[dict[str, Any]], int]:
+        matches = await provider.get_matches(codes_actives, start, end)
+        normalized = [_normalize_provider_match(match) for match in matches]
+        normalized.sort(key=lambda row: row.get("timestamp") or 0)
+        now_dt = datetime.fromtimestamp(time.time(), tz=timezone.utc)
+        ttl = compute_scores_ttl(normalized, now_dt)
+        if live:
+            selected = [
+                row for row in normalized if row.get("status") in LIVE_STATUSES
+            ]
+        else:
+            selected = list(normalized)
+        selected.sort(key=lambda row: row.get("timestamp") or 0)
+        value = [dict(row) for row in selected]
+        return value, ttl
+
+    entry, is_stale = await _resolve_cached_entry(app, cache_key, fetch_and_prepare)
+    raw_rows = entry.value if isinstance(entry.value, list) else []
+    rows: list[dict[str, Any]] = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        copied = dict(row)
+        copied["status_label"] = localized_status_label(
+            copied.get("status") or "", lang
+        )
+        rows.append(copied)
+    return rows, entry, is_stale
+
+
+async def _load_standings(
+    app: FastAPI,
+    *,
+    code: str,
+    season: int,
+) -> tuple[dict[str, Any], cache.CacheEntry, bool]:
+    cache_key = f"standings:{code}:{season}"
+    provider: FootballDataProvider = app.state.provider
+
+    async def fetch_and_prepare() -> tuple[dict[str, Any], int]:
+        standings_data = await provider.get_standings(code, season)
+        value = _normalize_provider_standings(standings_data, season)
+        snapshot = getattr(app.state, "matches_snapshot", None)
+        code_matches = snapshot.get(code) if isinstance(snapshot, dict) else None
+        now_dt = datetime.fromtimestamp(time.time(), tz=timezone.utc)
+        ttl = compute_standings_ttl(code, code_matches, now_dt)
+        return value, ttl
+
+    entry, is_stale = await _resolve_cached_entry(app, cache_key, fetch_and_prepare)
+    raw_value = entry.value if isinstance(entry.value, dict) else {}
+    raw_rows = raw_value.get("standings")
+    rows = (
+        [dict(row) for row in raw_rows if isinstance(row, dict)]
+        if isinstance(raw_rows, list)
+        else []
+    )
+    body = {
+        "season": raw_value.get("season", season),
+        "competition_logo": _safe_logo_url(raw_value.get("competition_logo")),
+        "standings": rows,
+    }
+    return body, entry, is_stale
+
+
+def _prewarm_enabled() -> bool:
+    if str(APP_ENV).strip().lower() == "test":
+        return False
+    raw = os.getenv("PREWARM", "").strip().lower()
+    if raw in {"0", "false"}:
+        return False
+    return True
+
+
+async def _prewarm(app: FastAPI) -> None:
+    today = datetime.now(CASABLANCA_TZ).date()
+    try:
+        await _load_scores(
+            app,
+            league_id=None,
+            start=today,
+            end=today,
+            live=False,
+            lang="fr",
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Préchauffage: étape scores en échec (%s)",
+            type(exc).__name__,
+        )
+    for competition in competitions_catalog.enabled_competitions():
+        try:
+            season = competitions_catalog.season_for(competition.code, today)
+            await _load_standings(app, code=competition.code, season=season)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Préchauffage: étape classement %s en échec (%s)",
+                competition.code,
+                type(exc).__name__,
+            )
+
+
+def _log_prewarm_task_result(task: asyncio.Task[Any], app: FastAPI) -> None:
+    if task.cancelled():
+        if getattr(app.state, "shutting_down", False):
+            logger.info("Préchauffage annulé pendant l'arrêt normal")
+        else:
+            logger.warning("Préchauffage annulé prématurément")
+        return
+    error = task.exception()
+    if error is not None:
+        logger.error(
+            "Préchauffage terminé avec une erreur (%s)",
+            type(error).__name__,
+        )
+    elif getattr(app.state, "shutting_down", False):
+        logger.info("Préchauffage terminé pendant l'arrêt")
+
+
+def _merge_matches_snapshot(app: FastAPI, rows: list[dict[str, Any]]) -> None:
+    """Fusionne les matchs par code de compétition dans l'instantané (sans await).
+
+    Remplace entièrement l'entrée de chaque code présent dans la réponse et
+    laisse intactes les entrées des autres codes. Les dicts sont copiés afin
+    de ne jamais muter le cache.
+    """
+    snapshot = getattr(app.state, "matches_snapshot", None)
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+        app.state.matches_snapshot = snapshot
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        code = _match_competition_code(row)
+        if code is None:
+            continue
+        grouped.setdefault(code, []).append(row)
+    for code, code_rows in grouped.items():
+        snapshot[code] = [dict(row) for row in code_rows]
+
+
 @app.get("/api/scores")
 async def scores(
     request: Request,
@@ -893,40 +1657,17 @@ async def scores(
         raise HTTPException(status_code=400, detail="La période demandée ne peut pas dépasser 7 jours.")
 
     # Une requête live ne doit jamais partager l'entrée de cache d'une requête normale.
-    live_suffix = "live" if live else "all"
-
-    if league is not None:
-        competition_code = competition_code_for_league(league)
-        if competition_code is None:
-            raise HTTPException(status_code=404, detail="Compétition inconnue.")
-        codes_actives = [competition_code]
-        cache_key = f"matches:{league}:{start}:{end}:{live_suffix}"
-    else:
-        codes_actives = [
-            competition.code
-            for competition in competitions_catalog.enabled_competitions()
-        ]
-        cache_key = f"matches:all:{start}:{end}:{live_suffix}"
-
-    provider: FootballDataProvider = request.app.state.provider
-
-    async def fetch_matches() -> list[ProviderMatch]:
-        return await provider.get_matches(codes_actives, start, end)
-
-    matches, updated_at, is_stale = await cached_provider_call(
-        request, cache_key, FIXTURES_TTL, fetch_matches
+    rows, entry, is_stale = await _load_scores(
+        request.app,
+        league_id=league,
+        start=start,
+        end=end,
+        live=live,
+        lang=lang,
     )
-    rows = []
-    for match in matches:
-        row = _normalize_provider_match(match, lang)
-        if live and row["status"] not in LIVE_STATUSES:
-            continue
-        rows.append(row)
-    rows.sort(key=lambda row: row.get("timestamp") or 0)
-    response.headers["X-Pitchside-Cache"] = "stale" if is_stale else "fresh-or-hit"
-    response.headers["X-Pitchside-Updated-At"] = updated_at
-    has_live = any(row.get("status") in LIVE_STATUSES for row in rows)
-    response.headers["X-Pitchside-Poll-After"] = "30" if has_live else "600"
+    if start <= today <= end:
+        _merge_matches_snapshot(request.app, rows)
+    _apply_cache_headers(response, entry, is_stale)
     return rows
 
 
@@ -955,57 +1696,17 @@ async def standings(
         today = datetime.now(CASABLANCA_TZ).date()
         season = competitions_catalog.season_for(code, today)
 
-    cache_key = f"standings:{code}:{season}"
-    provider: FootballDataProvider = request.app.state.provider
-
-    async def fetch_standings() -> ProviderStandings:
-        return await provider.get_standings(code, season)
-
-    standings_data, updated_at, is_stale = await cached_provider_call(
-        request,
-        cache_key,
-        STANDINGS_TTL,
-        fetch_standings,
+    body, entry, is_stale = await _load_standings(
+        request.app,
+        code=code,
+        season=season,
     )
-
-    response.headers["X-Pitchside-Cache"] = (
-        "stale" if is_stale else "fresh-or-hit"
-    )
-
-    competition_logo = _safe_logo_url(standings_data.competition_logo)
-
-    if not standings_data.rows:
-        return {
-            "season": season,
-            "competition_logo": competition_logo,
-            "standings": [],
-            "updated_at": updated_at,
-            "stale": is_stale,
-        }
-
-    rows = []
-    for item in standings_data.rows:
-        rows.append({
-            "position": item.position,
-            "team": item.team_name,
-            "team_logo": _safe_logo_url(item.team_logo),
-            "team_id": item.team_id,
-            "played": item.played,
-            "won": item.won,
-            "draw": item.draw,
-            "lost": item.lost,
-            "goals_for": item.goals_for,
-            "goals_against": item.goals_against,
-            "goal_diff": item.goal_difference,
-            "points": item.points,
-            "form": item.form,
-            "description": item.description,
-        })
-
+    updated_at = _entry_updated_at_iso(entry)
+    _apply_cache_headers(response, entry, is_stale)
     return {
-        "season": season,
-        "competition_logo": competition_logo,
-        "standings": rows,
+        "season": body["season"],
+        "competition_logo": body["competition_logo"],
+        "standings": body["standings"],
         "updated_at": updated_at,
         "stale": is_stale,
     }
@@ -1031,7 +1732,7 @@ async def provider_status(request: Request):
         "provider": "football-data.org",
         "configured": bool(API_KEY),
         "base_url": API_BASE_URL,
-        "cache_entries": await request.app.state.cache.size(),
+        "cache_entries": await _cache_entry_count(request.app.state.cache),
     }
 
 

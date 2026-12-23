@@ -3,8 +3,10 @@
 Réutilise exactement la méthode de configuration de Tests/test_auth.py :
 variables d'environnement avant l'import de main, SQLite temporaire dans
 tmp_path, TestClient dans un « with », réinitialisation de la limitation
-des tentatives. Le fournisseur football-data.org est simulé par un
-FakeProvider installé sur app.state.api : aucun appel réseau réel.
+des tentatives. Le fournisseur football-data.org est simulé par de vrais
+objets de production (FootballDataProvider pour /api/scores et /api/standings,
+FootballDataClient pour /api/fixtures/{id}) branchés sur httpx.MockTransport :
+aucun appel réseau réel.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 import copy
 import os
 import sys
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,11 +35,14 @@ os.environ["CORS_ORIGINS"] = (
     f"{PROD_ORIGIN},http://localhost:5500,http://127.0.0.1:5500"
 )
 
+import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import auth  # noqa: E402
+import competitions as competitions_catalog  # noqa: E402
 import db  # noqa: E402
 import main  # noqa: E402
+from provider.football_data import FootballDataProvider  # noqa: E402
 
 
 @pytest.fixture()
@@ -61,22 +66,65 @@ def client(tmp_path, monkeypatch):
             auth._login_failures.clear()
 
 
-class FakeProvider:
-    """Fournisseur football-data.org simulé : aucune requête réseau."""
+BASE_URL = "https://api.football-data.org/v4"
+TEST_API_KEY = "test-key"  # clé factice, jamais une vraie clé API
+
+# Ordre de enabled_competitions() : PL, CL, FL1, BL1, SA, DED, PD.
+ALL_COMPETITIONS_IDS = "2021,2001,2015,2002,2019,2003,2014"
+SCORES_PARAMS = {
+    "dateFrom": "2026-12-18",
+    "dateTo": "2026-12-19",
+    "competitions": ALL_COMPETITIONS_IDS,
+}
+
+
+class _MockTransportRecorder:
+    """Transport httpx simulé : aucune requête réseau, appels enregistrés."""
 
     def __init__(self, responses):
         self.responses = responses
         self.calls = []
 
-    async def get(self, endpoint, params=None):
-        self.calls.append((endpoint, dict(params or {})))
-        return copy.deepcopy(self.responses[endpoint])
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.startswith("/v4/"):
+            path = path[len("/v4"):]
+        params = {}
+        for key, value in request.url.params.multi_items():
+            params[key] = int(value) if value.isdigit() else value
+        self.calls.append((path, params))
+        if path not in self.responses:
+            return httpx.Response(404, json={"detail": "not found"})
+        return httpx.Response(
+            200, json=copy.deepcopy(self.responses[path])
+        )
 
 
 def _install_provider(client, responses):
-    provider = FakeProvider(responses)
-    client.app.state.api = provider
-    return provider
+    """Branche le provider et le client réels sur un MockTransport partagé."""
+    recorder = _MockTransportRecorder(responses)
+    transport = httpx.MockTransport(recorder)
+    provider = FootballDataProvider(
+        client=httpx.AsyncClient(transport=transport),
+        base_url=BASE_URL,
+        api_key=TEST_API_KEY,
+        min_interval=0.0,
+        max_retries=0,
+    )
+    api_client = main.FootballDataClient(
+        httpx.AsyncClient(base_url=BASE_URL, transport=transport),
+        main.APIRequestLimiter(0.0),
+    )
+    client.app.state.provider = provider
+    client.app.state.api = api_client
+    return recorder
+
+
+def _assert_iso_utc(value):
+    assert isinstance(value, str) and value, value
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    assert parsed.tzinfo is not None, value
+    assert parsed.utcoffset() == timedelta(0), value
 
 
 # Contrat logos actuel (football-data.org v4) : ces clés sont légitimes dans
@@ -302,7 +350,7 @@ def test_scores_response_exposes_https_logos(client):
 
     assert response.status_code == 200, response.text
     assert provider.calls == [
-        ("/matches", {"dateFrom": "2026-12-18", "dateTo": "2026-12-19"})
+        ("/matches", SCORES_PARAMS)
     ]
     body = response.json()
     assert isinstance(body, list) and body
@@ -373,6 +421,8 @@ def test_standings_response_exposes_https_logos(client):
     assert body["season"] == 2026
     assert body["competition_logo"] == "https://example.test/pl-emblem.png"
     assert body["standings"]
+    assert body["stale"] is False
+    _assert_iso_utc(body["updated_at"])
     row = body["standings"][0]
     assert row["team"] == "Arsenal"
     assert row["team_id"] == 1
@@ -400,7 +450,7 @@ def test_scores_exposes_emblem_and_crests_as_is_when_https(client):
 
     assert response.status_code == 200, response.text
     assert provider.calls == [
-        ("/matches", {"dateFrom": "2026-12-18", "dateTo": "2026-12-19"})
+        ("/matches", SCORES_PARAMS)
     ]
     match = response.json()[0]
     # Adresse conservée telle quelle (query string et casse du schéma incluses).
@@ -445,7 +495,7 @@ def test_scores_logo_fields_are_null_for_invalid_values(client, bad_value):
 
     assert response.status_code == 200, response.text
     assert provider.calls == [
-        ("/matches", {"dateFrom": "2026-12-18", "dateTo": "2026-12-19"})
+        ("/matches", SCORES_PARAMS)
     ]
     match = response.json()[0]
     assert MATCH_LOGO_KEYS <= set(match)
@@ -472,7 +522,7 @@ def test_scores_logo_fields_are_null_when_provider_omits_them(client):
 
     assert response.status_code == 200, response.text
     assert provider.calls == [
-        ("/matches", {"dateFrom": "2026-12-18", "dateTo": "2026-12-19"})
+        ("/matches", SCORES_PARAMS)
     ]
     match = response.json()[0]
     assert MATCH_LOGO_KEYS <= set(match)
@@ -506,6 +556,8 @@ def test_standings_exposes_https_team_logo_and_competition_logo(client):
     assert provider.calls == [("/competitions/2021/standings", {"season": 2026})]
     body = response.json()
     assert body["competition_logo"] == "https://example.test/pl-emblem.png"
+    assert body["stale"] is False
+    _assert_iso_utc(body["updated_at"])
     row = body["standings"][0]
     assert row["team_logo"] == "https://example.test/arsenal-crest.png"
     # Champs existants inchangés.
@@ -670,7 +722,12 @@ def test_standings_early_return_without_total_table_keeps_competition_logo(
     assert response.status_code == 200, response.text
     assert provider.calls == [("/competitions/2021/standings", {"season": 2026})]
     # Retour anticipé : aucun tableau TOTAL, mais competition_logo est conservé.
-    assert response.json() == {
+    body = response.json()
+    updated_at = body.pop("updated_at")
+    stale = body.pop("stale")
+    assert stale is False
+    _assert_iso_utc(updated_at)
+    assert body == {
         "season": 2026,
         "competition_logo": expected_competition_logo,
         "standings": [],
@@ -753,7 +810,7 @@ def test_responses_never_expose_player_photos_or_raw_provider_media_keys(client)
 
     # Un seul appel fournisseur par endpoint : aucun appel réseau supplémentaire.
     assert provider.calls == [
-        ("/matches", {"dateFrom": "2026-12-18", "dateTo": "2026-12-19"}),
+        ("/matches", SCORES_PARAMS),
         (f"/matches/{fixture_id}", {}),
         ("/competitions/2021/standings", {"season": 2026}),
     ]
@@ -779,10 +836,25 @@ def test_responses_never_expose_player_photos_or_raw_provider_media_keys(client)
 # ---------------------------------------------------------------------------
 
 
+class _FixedDateTime(datetime):
+    """datetime figé pour tester la saison par défaut sans horloge réelle."""
+
+    FIXED = datetime(2031, 8, 15, 12, 0, tzinfo=timezone.utc)
+
+    @classmethod
+    def now(cls, tz=None):
+        if tz is None:
+            return cls.FIXED.replace(tzinfo=None)
+        return cls.FIXED.astimezone(tz)
+
+
 def test_standings_without_season_uses_current_season_and_cache_key(
     client, monkeypatch
 ):
-    monkeypatch.setattr(main, "current_season", lambda: 2031)
+    # Date figée : août 2031 => season_for("PL", 2031-08-15) vaut 2031.
+    expected_season = competitions_catalog.season_for("PL", date(2031, 8, 15))
+    assert expected_season == 2031
+    monkeypatch.setattr(main, "datetime", _FixedDateTime)
     provider = _install_provider(
         client,
         {"/competitions/2021/standings": _standings_payload()},
@@ -791,9 +863,17 @@ def test_standings_without_season_uses_current_season_and_cache_key(
     response = client.get("/api/standings/PL")
 
     assert response.status_code == 200, response.text
-    assert provider.calls == [("/competitions/2021/standings", {"season": 2031})]
-    assert response.json()["season"] == 2031
-    assert "standings:PL:2031" in client.app.state.cache._items
+    assert provider.calls == [
+        ("/competitions/2021/standings", {"season": expected_season})
+    ]
+    body = response.json()
+    assert body["season"] == expected_season
+    assert body["stale"] is False
+    _assert_iso_utc(body["updated_at"])
+    entry = client.portal.call(
+        client.app.state.cache.get, f"standings:PL:{expected_season}"
+    )
+    assert entry is not None
 
 
 # ---------------------------------------------------------------------------
@@ -820,11 +900,24 @@ def test_scores_live_and_non_live_use_distinct_provider_calls_and_cache_keys(cli
     assert regular_response.status_code == 200, regular_response.text
 
     assert len(provider.calls) == 2
+    # Les deux requêtes appellent /matches avec les mêmes paramètres de
+    # contrat (seul le filtrage live côté route et la clé de cache diffèrent).
     assert provider.calls == [
-        ("/matches", {"status": "LIVE"}),
-        ("/matches", {"dateFrom": "2026-12-18", "dateTo": "2026-12-19"}),
+        ("/matches", SCORES_PARAMS),
+        ("/matches", SCORES_PARAMS),
     ]
-    assert set(client.app.state.cache._items) == {
-        "matches:all:2026-12-18:2026-12-19:all:live",
-        "matches:all:2026-12-18:2026-12-19:all:all",
-    }
+    # Le payload simulé est FINISHED : la vue live=true est filtrée à vide.
+    assert live_response.json() == []
+    assert regular_response.json()[0]["status"] == "FINISHED"
+    live_entry = client.portal.call(
+        client.app.state.cache.get, "matches:all:2026-12-18:2026-12-19:live"
+    )
+    regular_entry = client.portal.call(
+        client.app.state.cache.get, "matches:all:2026-12-18:2026-12-19:all"
+    )
+    assert live_entry is not None
+    assert regular_entry is not None
+    assert live_entry.value == []
+    assert len(regular_entry.value) == 1
+    assert regular_entry.value[0]["status"] == "FINISHED"
+    assert live_entry.value != regular_entry.value
