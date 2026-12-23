@@ -32,7 +32,7 @@ const API_CONFIG = {
   /** Favoris du compte (objet séparé, hors endpoints). */
   favorites: "/api/favorites",
   /** [A] Grands championnats d'abord (ordre visuel = ordre de chargement). */
-  standingsLeagues: ["PL", "FL1", "PD", "BL1", "SA"],
+  standingsLeagues: ["PL", "FL1", "PD", "BL1", "SA", "DED"],
   pollMs: {
     fixtures: 30000,
     standings: 300000,
@@ -1258,10 +1258,13 @@ function isFavCompetition(code) {
   return typeof code === "string" && state.favorites.competitions.includes(code);
 }
 
-/** Y a-t-il au moins un favori (équipe ou compétition) ? */
+/** Y a-t-il au moins un favori AFFICHABLE (équipe, ou compétition connue) ?
+ *  Les codes de compétition inconnus (ex. une ancienne compétition supprimée)
+ *  restent dans le stockage mais ne rendent pas le filtre visible : ils ne
+ *  correspondraient à aucune ligne affichable. */
 function hasAnyFavorite() {
   return (state.favorites.teams?.length ?? 0) > 0
-    || (state.favorites.competitions?.length ?? 0) > 0;
+    || (state.favorites.competitions ?? []).some((code) => LEAGUE_NAMES[code] != null);
 }
 
 /** Un match intéresse un supporter s'il oppose des équipes suivies ou
@@ -1372,7 +1375,11 @@ function renderFavorites() {
   if (!list || !empty || !note) return;
 
   const teams = state.favorites.teams ?? [];
-  const competitions = state.favorites.competitions ?? [];
+  // [Codes inconnus] Une compétition favorite dont le code n'est plus connu
+  // (ancienne compétition supprimée du back-end) est conservée dans le stockage et dans
+  // state.favorites, mais ignorée à l'affichage : aucune pastille n'est générée.
+  const competitions = (state.favorites.competitions ?? [])
+    .filter((code) => LEAGUE_NAMES[code] != null);
   const removeLabel = t("favorites.remove");
 
   const chips = teams.map((team) => `
@@ -2568,7 +2575,7 @@ async function init() {
     API_CONFIG, I18N,
     verify: () => {
       const checks = [
-        { name: "5 standings leagues", ok: API_CONFIG.standingsLeagues.length === 5 },
+        { name: "6 standings leagues", ok: API_CONFIG.standingsLeagues.length === 6 },
         { name: "3 languages", ok: Object.keys(I18N).length === 3 },
         { name: "timeout 10s", ok: API_CONFIG.timeoutMs === 10000 },
         { name: "concurrency limited",
