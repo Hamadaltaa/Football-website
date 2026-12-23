@@ -33,13 +33,6 @@ const API_CONFIG = {
   favorites: "/api/favorites",
   /** [A] Grands championnats d'abord (ordre visuel = ordre de chargement). */
   standingsLeagues: ["PL", "FL1", "PD", "BL1", "SA", "DED"],
-  /** Conservé pour référence : le scheduler (11bis) n'utilise plus de délai
-   *  fixe — pollAfterMs de l'en-tête X-Pitchside-Poll-After, sinon 60 s. */
-  pollMs: {
-    fixtures: 30000,
-    standings: 300000,
-    news: 120000,
-  },
   /** [F] Limite de requêtes standings simultanées. */
   standingsConcurrency: 3,
   /** [B] Reprise contrôlée des classements après échec (backoff exponentiel). */
@@ -85,6 +78,9 @@ const I18N = {
     "freshness.updated": "Mis à jour {relative}",
     "freshness.updatedStale": "Mis à jour {relative} · Données potentiellement anciennes",
     "freshness.stale": "Données potentiellement anciennes",
+    "freshness.paused": "Actualisation en pause · dernière mise à jour {relative}",
+    "refresh.pause": "Mettre en pause l'actualisation",
+    "refresh.resume": "Reprendre l'actualisation",
     "table.pos": "Pos", "table.team": "Équipe",
     "table.pl": "J", "table.w": "G", "table.d": "N", "table.l": "P",
     "table.gf": "BP", "table.ga": "BC", "table.gd": "Diff", "table.pts": "Pts",
@@ -175,6 +171,9 @@ const I18N = {
     "freshness.updated": "Updated {relative}",
     "freshness.updatedStale": "Updated {relative} · Data may be outdated",
     "freshness.stale": "Data may be outdated",
+    "freshness.paused": "Auto-refresh paused · last updated {relative}",
+    "refresh.pause": "Pause auto-refresh",
+    "refresh.resume": "Resume auto-refresh",
     "table.pos": "Pos", "table.team": "Team",
     "table.pl": "P", "table.w": "W", "table.d": "D", "table.l": "L",
     "table.gf": "GF", "table.ga": "GA", "table.gd": "GD", "table.pts": "Pts",
@@ -263,6 +262,9 @@ const I18N = {
     "freshness.updated": "آخر تحديث {relative}",
     "freshness.updatedStale": "آخر تحديث {relative} · بيانات قد تكون قديمة",
     "freshness.stale": "بيانات قد تكون قديمة",
+    "freshness.paused": "التحديث التلقائي متوقف · آخر تحديث {relative}",
+    "refresh.pause": "إيقاف التحديث التلقائي مؤقتاً",
+    "refresh.resume": "استئناف التحديث التلقائي",
     "table.pos": "المركز", "table.team": "الفريق",
     "table.pl": "لعب", "table.w": "فاز", "table.d": "تعادل", "table.l": "خسر",
     "table.gf": "له", "table.ga": "عليه", "table.gd": "الفارق", "table.pts": "النقاط",
@@ -2445,6 +2447,20 @@ const REFRESHERS = {
    après succès : failures remis à 0 et délai de l'en-tête.
    -------------------------------------------------------------------------- */
 
+/** [Ticket 2 — WCAG 2.2.2] Pause de l'actualisation automatique (bouton
+ *  #refresh-toggle). Persistée en sessionStorage (clé dédiée) ; restaurée au
+ *  chargement, défaut : actualisation active (false). Le stockage peut lever
+ *  une exception (navigation privée, quota) : le drapeau reste alors à false.
+ *  Variable dédiée (pas state) : accessible aux fonctions de polling (11bis),
+ *  de fraîcheur (11ter) et d'i18n, toutes dans la portée de ce script. */
+const REFRESH_PAUSE_KEY = "pitchside:refreshPaused";
+let refreshPaused = false;
+try {
+  refreshPaused = sessionStorage.getItem(REFRESH_PAUSE_KEY) === "1";
+} catch {
+  refreshPaused = false;
+}
+
 const POLL_TYPES = ["fixtures", "standings", "news"];
 
 /** État par type : échecs, délai de base, timer, prochaine échéance,
@@ -2458,6 +2474,7 @@ const POLL = {
 /** Arme le timer d'un type. Onglet masqué : met à jour nextDueAt sans armer
  *  de timer (la reprise visible décidera). */
 function armPollTimer(type, delayMs) {
+  if (refreshPaused) return; // [Ticket 2] pause : aucun réarmement automatique
   const p = POLL[type];
   clearTimeout(p.timer);
   p.timer = null;
@@ -2472,6 +2489,7 @@ function armPollTimer(type, delayMs) {
 }
 
 function runPollTick(type) {
+  if (refreshPaused) return; // [Ticket 2] pause : aucune requête automatique
   requestRefresh(type, { silent: true });
 }
 
@@ -2479,6 +2497,8 @@ function runPollTick(type) {
  *  échec → failures++ et backoff borné à 300 s ; réponse obsolète (langue
  *  changée) → ni succès ni échec, délai courant conservé. */
 function handlePollOutcome(type, result) {
+  // [Ticket 2] pause : ni backoff (aucun failures++), ni réarmement de timer.
+  if (refreshPaused) return;
   if (!result || result.obsolete) {
     if (!document.hidden) armPollTimer(type, POLL[type].baseDelayMs);
     return;
@@ -2557,6 +2577,7 @@ function armStandingsPollTimer(pollAfterMs) {
 /** (Re)planifie les chaînes de polling — appels : init, retour bfcache. */
 function schedulePolling() {
   if (document.hidden) return;
+  if (refreshPaused) return; // [Ticket 2] pause : aucune chaîne automatique
   armPollTimer("fixtures", POLL.fixtures.baseDelayMs);
   armPollTimer("news", POLL.news.baseDelayMs);
   if (state.standingsLoadedCodes.size > 0) {
@@ -2579,6 +2600,7 @@ function suspendPolling() {
  *  simultanée si une requête du même type est déjà en cours. */
 function resumePolling() {
   if (document.hidden) return;
+  if (refreshPaused) return; // [Ticket 2] pause : la reprise visible ne relance rien
   for (const type of POLL_TYPES) {
     const p = POLL[type];
     if (p.timer) continue; // déjà armé
@@ -2589,6 +2611,79 @@ function resumePolling() {
     } else {
       armPollTimer(type, p.nextDueAt - Date.now());
     }
+  }
+}
+
+/** [Ticket 2] Libellé du bouton #refresh-toggle selon l'état de pause.
+ *  Le bouton n'est jamais recréé : le focus du clic est donc préservé.
+ *  Seul le nœud texte est mis à jour, en ciblant spécifiquement le texte —
+ *  l'icône SVG du markup est conservée (un textContent global l'écraserait).
+ *  aria-pressed n'est mis à jour que si l'attribut existe déjà : le markup
+ *  du bouton (ticket 1) ne le prévoit pas et on ne l'ajoute pas pour ne pas
+ *  casser son travail. Défensif : bouton absent → aucun effet de bord. */
+function updateRefreshToggleUI() {
+  const btn = document.getElementById("refresh-toggle");
+  if (!btn) return;
+  const label = refreshPaused ? t("refresh.resume") : t("refresh.pause");
+  const textNode = [...btn.childNodes]
+    .reverse()
+    .find((node) => node.nodeType === 3 /* TEXT_NODE */
+      && node.textContent.trim() !== "");
+  if (textNode) {
+    textNode.textContent = label;
+  } else {
+    // Repli inattendu (aucun nœud texte) : ajout du texte sans toucher aux
+    // éléments existants (icône SVG préservée).
+    btn.appendChild(document.createTextNode(label));
+  }
+  if (btn.hasAttribute("aria-pressed")) {
+    btn.setAttribute("aria-pressed", refreshPaused ? "true" : "false");
+  }
+}
+
+/** [Ticket 2] Bascule la pause de l'actualisation automatique.
+ *  Pause : timers en cours annulés (fixtures, news, standings) et tout
+ *  réarmement automatique neutralisé par les gardes de armPollTimer,
+ *  runPollTick, schedulePolling, resumePolling et handlePollOutcome ; le
+ *  backoff et le clamp X-Pitchside-Poll-After (bornes 15–3600 s, repli 60 s)
+ *  sont inchangés. La navigation manuelle (setLanguage, retry, dates,
+ *  compétitions) continue de charger les données : requestRefresh n'est pas
+ *  bloqué, seuls les déclenchements automatiques le sont.
+ *  Reprise : un appel immédiat (fixtures, puis news si déjà chargé), puis la
+ *  chaîne pilotée par X-Pitchside-Poll-After reprend via handlePollOutcome ;
+ *  inFlight/pendingOptions évitent tout doublon de requête. Onglet masqué :
+ *  aucune relance immédiate (la reprise visible gérera via resumePolling). */
+function setRefreshPaused(paused) {
+  refreshPaused = paused;
+  try {
+    sessionStorage.setItem(REFRESH_PAUSE_KEY, paused ? "1" : "0");
+  } catch { /* stockage indisponible : pause non persistée */ }
+  if (paused) {
+    // Annule le prochain setTimeout de chaque chaîne (fixtures, news,
+    // standings) et toute demande coalescée en attente (pendingOptions) :
+    // aucune requête — automatique ou mise en attente — ne part en pause.
+    // Aucun réarmement possible tant que la pause est active (gardes de
+    // armPollTimer / runPollTick / schedulePolling / resumePolling /
+    // handlePollOutcome). Les appels manuels faits pendant la pause restent
+    // possibles : ce sont de nouveaux appels requestRefresh, non affectés
+    // par ce vidage ponctuel.
+    for (const type of POLL_TYPES) {
+      clearTimeout(POLL[type].timer);
+      POLL[type].timer = null;
+      POLL[type].pendingOptions = null;
+    }
+  }
+  updateRefreshToggleUI();
+  updateFreshnessDisplay(); // mention + annonce reflètent l'état de pause
+  if (!paused && !document.hidden) {
+    requestRefresh("fixtures", { silent: true });
+    if (state.loaded.news) requestRefresh("news", { silent: true });
+    // Chaîne standings : son timer a été annulé à la mise en pause ; le
+    // réarmer ici (sans requête immédiate). armStandingsPollTimer ne fait
+    // rien si aucun classement n'est chargé et n'écrase pas un timer déjà
+    // plus urgent ; le délai vient de standingsPollDelay() (pollAfterMs
+    // agrégé, repli 60 s) — clamp X-Pitchside-Poll-After et backoff inchangés.
+    armStandingsPollTimer();
   }
 }
 
@@ -2606,6 +2701,10 @@ let freshnessTicker = null;
 /** L'annonce « données potentiellement anciennes » a-t-elle déjà été émise
  *  pour l'état global périmé courant ? */
 let staleAnnounced = false;
+/** [Ticket 2] L'annonce « actualisation en pause » a-t-elle déjà été émise
+ *  pour la pause courante ? Remise à false à la sortie de pause pour
+ *  permettre une future annonce (même mécanisme que staleAnnounced). */
+let pausedAnnounced = false;
 
 /** Crée une seule fois les nœuds de fraîcheur et la région d'annonce. */
 function ensureFreshnessNodes() {
@@ -2667,6 +2766,11 @@ function aggregateStandingsMeta() {
 function freshnessText(meta) {
   if (!meta) return null;
   const relative = meta.updatedAt ? fmtRelative(meta.updatedAt) : "";
+  // [Ticket 2] Pause : la mention reflète l'état, relatif conservé
+  // (fmtRelative donne déjà « il y a X min » / « now » / « maintenant »).
+  if (refreshPaused) {
+    return relative ? t("freshness.paused", { relative }) : null;
+  }
   if (meta.stale) {
     return relative ? t("freshness.updatedStale", { relative }) : t("freshness.stale");
   }
@@ -2714,14 +2818,40 @@ function updateFreshnessDisplay() {
   // silencieuse au retour à la normale pour permettre une future transition.
   const globalStale = Boolean(fixturesMeta?.stale) || Boolean(standingsMeta?.stale);
   if (statusEl) {
-    if (globalStale && !staleAnnounced) {
-      statusEl.textContent = t("freshness.stale");
-      staleAnnounced = true;
-    } else if (!globalStale) {
-      statusEl.textContent = "";
-      staleAnnounced = false;
+    if (refreshPaused) {
+      // [Ticket 2] UNE annonce « actualisation en pause » par activation de
+      // pause ; aucune répétition (ticker 30 s, changement de langue). Sans
+      // relatif disponible, aucune annonce : elle sera émise dès qu'une date
+      // de mise à jour existera (prochain updateFreshnessDisplay).
+      if (!pausedAnnounced) {
+        const pausedRelative = fixturesMeta?.updatedAt
+          ? fmtRelative(fixturesMeta.updatedAt)
+          : standingsMeta?.updatedAt
+            ? fmtRelative(standingsMeta.updatedAt)
+            : "";
+        if (pausedRelative) {
+          statusEl.textContent = t("freshness.paused", { relative: pausedRelative });
+          pausedAnnounced = true;
+        }
+      }
+    } else {
+      // [Ticket 2] Sortie de pause : la région status ne doit pas rester
+      // bloquée sur le message de pause. Si la pause avait été annoncée,
+      // on force UNE réévaluation de l'état courant (annonce « stale » si
+      // besoin, sinon vidage) en remise à jour du drapeau staleAnnounced ;
+      // hors séquence, l'anti-répétition habituelle s'applique.
+      const exitingAnnouncedPause = pausedAnnounced;
+      pausedAnnounced = false; // sortie de pause : future annonce possible
+      if (exitingAnnouncedPause) staleAnnounced = false;
+      if (globalStale && !staleAnnounced) {
+        statusEl.textContent = t("freshness.stale");
+        staleAnnounced = true;
+      } else if (!globalStale) {
+        statusEl.textContent = "";
+        staleAnnounced = false;
+      }
+      // globalStale && staleAnnounced : aucune nouvelle annonce.
     }
-    // globalStale && staleAnnounced : aucune nouvelle annonce.
   }
 }
 
@@ -2743,6 +2873,9 @@ function startFreshnessTicker() {
 
 function applyStaticI18n() {
   document.querySelectorAll("[data-i18n]").forEach((node) => {
+    // [Ticket 2] #refresh-toggle : libellé piloté par updateRefreshToggleUI()
+    // selon l'état de pause ; textContent écraserait l'icône SVG du bouton.
+    if (node.id === "refresh-toggle") return;
     const value = t(node.dataset.i18n);
     if (value) node.textContent = value;
   });
@@ -2774,6 +2907,7 @@ function setLanguage(lang) {
   try { localStorage.setItem(STORAGE_KEY, lang); } catch { /* ignore */ }
 
   applyStaticI18n();
+  updateRefreshToggleUI(); // [Ticket 2] libellé du bouton dans la nouvelle langue
   renderAuthModal(); // après applyStaticI18n : réappliquer les textes de la modale
   renderAll();
   updateFreshnessDisplay(); // mentions recalculées dans la nouvelle langue
@@ -2792,6 +2926,18 @@ function bindEvents() {
   $("#lang-select")?.addEventListener("change", (event) => {
     setLanguage(event.target.value);
   });
+
+  // [Ticket 2 — WCAG 2.2.2] Pause/reprise de l'actualisation automatique.
+  // Lien défensif : le bouton peut être absent ; on ne le crée jamais ici.
+  // Le clic ne recrée pas le bouton : le focus reste sur #refresh-toggle.
+  const refreshToggle = document.getElementById("refresh-toggle");
+  if (refreshToggle) {
+    refreshToggle.addEventListener("click", () => {
+      setRefreshPaused(!refreshPaused);
+    });
+    updateRefreshToggleUI(); // libellé selon l'état restauré (init)
+  }
+
   document.addEventListener("click", (event) => {
     if (event.target.closest('[data-action="retry-fixtures"]')) {
       state.loaded.fixtures = false;

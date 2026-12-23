@@ -118,6 +118,16 @@
         <button type="button" class="chip-toggle" id="fixtures-filter"
           data-action="toggle-favorites-filter" aria-pressed="false" hidden
           data-i18n="favorites.filter">Mes favoris seulement</button>
+        <!-- WCAG 2.2.2 : moyen de mettre en pause l'actualisation automatique.
+             La logique (pause/reprise + libellés i18n) est branchée côté JS ;
+             #freshness-status est créé dynamiquement par js/app.js. -->
+        <button type="button" id="refresh-toggle" class="btn btn--ghost" data-i18n="refresh.pause">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
+               style="margin-inline-end:8px">
+            <rect x="3" y="2" width="4" height="12" rx="1" fill="currentColor"/>
+            <rect x="9" y="2" width="4" height="12" rx="1" fill="currentColor"/>
+          </svg>Mettre en pause l'actualisation
+        </button>
       </div>
       <div class="fixtures-card" id="fixtures" aria-live="polite"></div>
     </section>
