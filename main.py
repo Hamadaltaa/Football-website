@@ -29,6 +29,7 @@ import logging
 import os
 import time
 import urllib.parse
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -43,8 +44,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 import auth
+import competitions as competitions_catalog
 import db
 import favorites
+from provider.base import (
+    ProviderAccessDenied,
+    ProviderBadResponse,
+    ProviderError,
+    ProviderMatch,
+    ProviderRateLimited,
+    ProviderStandings,
+    ProviderUnavailable,
+)
+from provider.football_data import FootballDataProvider
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(
@@ -224,6 +236,69 @@ async def cached_api_call(request: Request, key: str, ttl: int, endpoint: str, p
     return payload, False
 
 
+def _provider_http_error(exc: ProviderError) -> HTTPException:
+    """Traduit les erreurs du provider en statuts/messages français du contrat public."""
+    if isinstance(exc, ProviderRateLimited):
+        return HTTPException(
+            status_code=503,
+            detail="Limite temporaire du fournisseur atteinte.",
+        )
+    if isinstance(exc, ProviderAccessDenied):
+        return HTTPException(status_code=502, detail="Erreur du fournisseur football.")
+    if isinstance(exc, ProviderBadResponse):
+        return HTTPException(
+            status_code=502,
+            detail="Réponse invalide du fournisseur football.",
+        )
+    if isinstance(exc, ProviderUnavailable):
+        message = str(exc).lower()
+        if "temps" in message or "timeout" in message:
+            return HTTPException(
+                status_code=504,
+                detail="Le fournisseur football ne répond pas à temps.",
+            )
+        if "réseau" in message or "network" in message:
+            return HTTPException(
+                status_code=502,
+                detail="Réponse invalide du fournisseur football.",
+            )
+        return HTTPException(status_code=502, detail="Erreur du fournisseur football.")
+    return HTTPException(status_code=502, detail="Erreur du fournisseur football.")
+
+
+async def cached_provider_call(
+    request: Request,
+    key: str,
+    ttl: int,
+    fetcher: Callable[[], Awaitable[Any]],
+) -> tuple[Any, str, bool]:
+    """Retourne (données neutres, updated_at ISO UTC, stale).
+
+    Les données et leur horodatage de dernière récupération réussie sont
+    mis en cache ensemble. stale n'est vrai qu'après un échec provider suivi
+    d'un repli borné sur une entrée périmée.
+    """
+    cache: TTLCache = request.app.state.cache
+    cached = await cache.get(key)
+    if cached is not None:
+        await request.app.state.metrics.increment("cache_hits")
+        return cached["data"], cached["updated_at"], False
+    await request.app.state.metrics.increment("cache_misses")
+    try:
+        data = await fetcher()
+    except ProviderError as exc:
+        stale = await cache.get_stale(key)
+        if stale is None:
+            raise _provider_http_error(exc) from exc
+        await request.app.state.metrics.increment("stale_fallbacks")
+        logger.warning("Serving stale cache after provider failure key=%s", key)
+        return stale["data"], stale["updated_at"], True
+    updated_at = datetime.now(timezone.utc).isoformat()
+    await cache.set(key, {"data": data, "updated_at": updated_at}, ttl)
+    await request.app.state.metrics.increment("upstream_success")
+    return data, updated_at, False
+
+
 async def purge_loop(cache: TTLCache, interval: int, max_failures: int = PURGE_MAX_FAILURES) -> None:
     """Purge périodique; erreurs journalisées, retries bornés, annulation propagée."""
     failures = 0
@@ -396,6 +471,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.cache = cache
         app.state.api = FootballDataClient(http_client, limiter)
 
+        provider = FootballDataProvider(
+            base_url=API_BASE_URL,
+            api_key=API_KEY,
+            min_interval=API_MIN_INTERVAL,
+            timeout=REQUEST_TIMEOUT,
+        )
+        resources.push_async_callback(provider.aclose)
+        app.state.provider = provider
+
         purge_task = asyncio.create_task(
             purge_loop(cache, CACHE_PURGE_INTERVAL),
             name="pitchside-cache-purge",
@@ -441,6 +525,11 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Accept", "Content-Type", "Authorization"],
+    expose_headers=[
+        "X-Pitchside-Cache",
+        "X-Pitchside-Updated-At",
+        "X-Pitchside-Poll-After",
+    ],
 )
 
 app.include_router(auth.router)
@@ -563,10 +652,18 @@ async def metrics(request: Request):
 
 @app.get("/api/competitions")
 async def competitions():
-    return [
-        {"code": code, **details}
-        for code, details in COMPETITIONS.items()
-    ]
+    result = []
+    for competition in competitions_catalog.enabled_competitions():
+        legacy = COMPETITIONS.get(competition.code, {})
+        result.append(
+            {
+                "code": competition.code,
+                "id": legacy.get("id"),
+                "name": competition.name,
+                "country": competition.country,
+            }
+        )
+    return result
 
 
 STATUS_LABELS = {
@@ -714,6 +811,67 @@ def competition_code_for_league(league_id: int | None) -> str | None:
     return next((code for code, item in COMPETITIONS.items() if item["id"] == league_id), None)
 
 
+def _legacy_league_id(code: str | None) -> int | None:
+    if not code:
+        return None
+    entry = COMPETITIONS.get(code)
+    return entry["id"] if entry else None
+
+
+def _provider_match_id(provider_id: Any) -> int | str | None:
+    """Convertit provider_id en int si numérique, sinon conserve la valeur brute."""
+    if isinstance(provider_id, bool):
+        return None
+    if isinstance(provider_id, int):
+        return provider_id
+    if isinstance(provider_id, str):
+        candidate = provider_id.strip()
+        if not candidate:
+            return None
+        if candidate.isdigit():
+            try:
+                return int(candidate)
+            except ValueError:
+                pass
+        return provider_id
+    return None
+
+
+LIVE_STATUSES = frozenset(
+    {"LIVE", "IN_PLAY", "PAUSED", "1H", "2H", "HT", "BT", "ET", "P"}
+)
+
+
+def _normalize_provider_match(match: ProviderMatch, lang: str = "fr") -> dict[str, Any]:
+    competition = competitions_catalog.get_competition(match.competition_code)
+    status = (match.status or "").strip().upper() or "SCHEDULED"
+    utc_date = match.utc_date
+    return {
+        "id": _provider_match_id(match.provider_id),
+        "date": utc_date,
+        "timestamp": _utc_date_to_timestamp(utc_date),
+        "competition": competition.name if competition else None,
+        "competition_code": match.competition_code,
+        "competition_logo": _safe_logo_url(match.competition_logo),
+        "league_id": _legacy_league_id(match.competition_code),
+        "country": competition.country if competition else None,
+        "round": match.matchday,
+        "home_team": match.home_name,
+        "away_team": match.away_name,
+        "home_logo": _safe_logo_url(match.home_logo),
+        "away_logo": _safe_logo_url(match.away_logo),
+        "home_team_id": match.home_team_id,
+        "away_team_id": match.away_team_id,
+        "home_score": match.home_score,
+        "away_score": match.away_score,
+        "status": status,
+        "status_label": localized_status_label(status, lang),
+        "status_long": None,
+        "elapsed": match.minute,
+        "venue": match.venue,
+    }
+
+
 @app.get("/api/scores")
 async def scores(
     request: Request,
@@ -738,34 +896,37 @@ async def scores(
     live_suffix = "live" if live else "all"
 
     if league is not None:
-        competition = next((c for c in COMPETITIONS.values() if c["id"] == league), None)
-        if competition is None:
+        competition_code = competition_code_for_league(league)
+        if competition_code is None:
             raise HTTPException(status_code=404, detail="Compétition inconnue.")
-        endpoint = f"/competitions/{competition['id']}/matches"
-        cache_key = f"matches:{competition['id']}:{start}:{end}:{season or 'all'}:{live_suffix}"
+        codes_actives = [competition_code]
+        cache_key = f"matches:{league}:{start}:{end}:{live_suffix}"
     else:
-        endpoint = "/matches"
-        cache_key = f"matches:all:{start}:{end}:{season or 'all'}:{live_suffix}"
+        codes_actives = [
+            competition.code
+            for competition in competitions_catalog.enabled_competitions()
+        ]
+        cache_key = f"matches:all:{start}:{end}:{live_suffix}"
 
-    params: dict[str, Any] = {}
-    if live:
-        params["status"] = "LIVE"
-    else:
-        params["dateFrom"] = start.isoformat()
-        params["dateTo"] = end.isoformat()
-        if season is not None:
-            params["season"] = season
+    provider: FootballDataProvider = request.app.state.provider
 
-    payload, is_stale = await cached_api_call(
-        request, cache_key, FIXTURES_TTL, endpoint, params
+    async def fetch_matches() -> list[ProviderMatch]:
+        return await provider.get_matches(codes_actives, start, end)
+
+    matches, updated_at, is_stale = await cached_provider_call(
+        request, cache_key, FIXTURES_TTL, fetch_matches
     )
     rows = []
-    for item in payload.get("matches", []):
-        row = normalize_fixture(item, lang)
-        row["competition_code"] = competition_code_for_league(row["league_id"])
+    for match in matches:
+        row = _normalize_provider_match(match, lang)
+        if live and row["status"] not in LIVE_STATUSES:
+            continue
         rows.append(row)
     rows.sort(key=lambda row: row.get("timestamp") or 0)
     response.headers["X-Pitchside-Cache"] = "stale" if is_stale else "fresh-or-hit"
+    response.headers["X-Pitchside-Updated-At"] = updated_at
+    has_live = any(row.get("status") in LIVE_STATUSES for row in rows)
+    response.headers["X-Pitchside-Poll-After"] = "30" if has_live else "600"
     return rows
 
 
@@ -784,60 +945,70 @@ async def standings(
     comp: str,
     season: int | None = Query(default=None, ge=2000, le=2100),
 ):
-    code = comp.upper()
-    competition = COMPETITIONS.get(code)
-
+    competition = competitions_catalog.get_competition(comp)
     if competition is None:
         raise HTTPException(status_code=404, detail="Compétition inconnue.")
+    code = competition.code
 
     # Le forfait gratuit football-data.org permet les saisons récentes.
     if season is None:
-        season = current_season()
+        today = datetime.now(CASABLANCA_TZ).date()
+        season = competitions_catalog.season_for(code, today)
 
-    endpoint = f"/competitions/{competition['id']}/standings"
     cache_key = f"standings:{code}:{season}"
-    payload, is_stale = await cached_api_call(
+    provider: FootballDataProvider = request.app.state.provider
+
+    async def fetch_standings() -> ProviderStandings:
+        return await provider.get_standings(code, season)
+
+    standings_data, updated_at, is_stale = await cached_provider_call(
         request,
         cache_key,
         STANDINGS_TTL,
-        endpoint,
-        {"season": season},
+        fetch_standings,
     )
 
     response.headers["X-Pitchside-Cache"] = (
         "stale" if is_stale else "fresh-or-hit"
     )
 
-    competition_logo = _safe_logo_url(_as_dict(payload.get("competition")).get("emblem"))
+    competition_logo = _safe_logo_url(standings_data.competition_logo)
 
-    tables = payload.get("standings") or []
-    # Ne garder que le tableau TOTAL (football-data.org v4 renvoie aussi HOME et AWAY).
-    total_table = next((t for t in tables if t.get("type") == "TOTAL"), None)
-    if total_table is None:
-        return {"season": season, "competition_logo": competition_logo, "standings": []}
+    if not standings_data.rows:
+        return {
+            "season": season,
+            "competition_logo": competition_logo,
+            "standings": [],
+            "updated_at": updated_at,
+            "stale": is_stale,
+        }
 
     rows = []
-    for item in total_table.get("table", []):
-        team = _as_dict(item.get("team"))
-
+    for item in standings_data.rows:
         rows.append({
-            "position": item.get("position"),
-            "team": team.get("name"),
-            "team_logo": _safe_logo_url(team.get("crest")),
-            "team_id": _team_id(team),
-            "played": item.get("playedGames"),
-            "won": item.get("won"),
-            "draw": item.get("draw"),
-            "lost": item.get("lost"),
-            "goals_for": item.get("goalsFor"),
-            "goals_against": item.get("goalsAgainst"),
-            "goal_diff": item.get("goalDifference"),
-            "points": item.get("points"),
-            "form": item.get("form"),
-            "description": total_table.get("stage"),
+            "position": item.position,
+            "team": item.team_name,
+            "team_logo": _safe_logo_url(item.team_logo),
+            "team_id": item.team_id,
+            "played": item.played,
+            "won": item.won,
+            "draw": item.draw,
+            "lost": item.lost,
+            "goals_for": item.goals_for,
+            "goals_against": item.goals_against,
+            "goal_diff": item.goal_difference,
+            "points": item.points,
+            "form": item.form,
+            "description": item.description,
         })
 
-    return {"season": season, "competition_logo": competition_logo, "standings": rows}
+    return {
+        "season": season,
+        "competition_logo": competition_logo,
+        "standings": rows,
+        "updated_at": updated_at,
+        "stale": is_stale,
+    }
 
 
 @app.get("/api/fixtures/{fixture_id}")
