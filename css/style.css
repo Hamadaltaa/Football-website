@@ -122,6 +122,10 @@ html[lang="ar"] {
 html {
   -webkit-text-size-adjust: 100%;
   scrollbar-color: #344766 #0b1220;
+  /* Aucune barre sticky/fixed actuelle : marge de sécurité défensive pour que
+     les ancres/cibles focalisées ne soient jamais collées au bord du viewport
+     (WCAG 2.4.11). */
+  scroll-padding-top: 16px;
 }
 
 body {
@@ -349,12 +353,17 @@ main {
 .lang-switch__select {
   appearance: none;
   border: 0;
-  outline: 0;
+  /* Pas d'outline: 0 ici : le :focus-visible global (anneau 2px var(--brand))
+     doit rester visible — WCAG 2.4.7. */
   background: transparent;
   color: inherit;
   font: inherit;
   font-size: var(--fs-sm);
   font-weight: 600;
+  /* Cible ≥ 32×32 px (WCAG 2.5.8) tout en restant dans .lang-switch (38px). */
+  min-height: 32px;
+  min-width: 32px;
+  padding-block: 4px;
   padding-inline-end: 15px;
   cursor: pointer;
 }
@@ -400,6 +409,13 @@ main {
 
 .btn:active {
   transform: scale(0.97);
+}
+
+/* Icône dans un bouton : espace fixe icône/libellé, compatible RTL
+   (remplace le style inline prévu sur #refresh-toggle). */
+.btn__icon {
+  flex: none;
+  margin-inline-end: 8px;
 }
 
 .btn--ghost {
@@ -1105,6 +1121,13 @@ main {
 }
 
 .site-footer__links a {
+  /* Cible ≥ 24×24 px (WCAG 2.5.8) ; padding-block → cible réelle ~28px
+     sans toucher au gap de la liste ni au texte inline de .site-footer__note. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 24px;
+  padding-block: 3px;
   transition: color var(--dur) var(--ease);
 }
 
@@ -1610,6 +1633,9 @@ body.has-modal {
   width: min(100% - 32px, 420px);
   max-height: 90vh;
   overflow-y: auto;
+  /* Conteneur défilant : marge pour que les champs/liens focalisés
+     (#auth-legal a, #auth-submit) ne soient pas collés au bord (WCAG 2.4.11). */
+  scroll-padding-block: 16px;
   padding: var(--sp-6) var(--sp-5);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1716,7 +1742,8 @@ body.has-modal {
 
 .field input:focus {
   outline: 2px solid var(--brand);
-  outline-offset: 1px;
+  /* Offset ≥ 2px pour un anneau clairement détaché du champ (WCAG 2.4.11). */
+  outline-offset: 2px;
   border-color: var(--brand);
 }
 
@@ -1724,6 +1751,17 @@ body.has-modal {
   margin: 0 0 var(--sp-4);
   font-size: var(--fs-xs);
   color: var(--ink-3);
+}
+
+/* Lien « politique de confidentialité » dans le flux inline : cible ≥ 24×24 px
+   (WCAG 2.5.8). inline-block pour conserver le repli du texte à 320 px (pas de
+   nowrap). Le padding est minimal (2px) car un margin-block négatif serait
+   ignoré sur une boîte de niveau inline ; la croissance de ligne reste ~4px. */
+#auth-legal a {
+  display: inline-block;
+  min-height: 24px;
+  min-width: 24px;
+  padding-block: 2px;
 }
 
 /* Saisie latine (e-mail, mot de passe) même lorsque la page est en arabe. */
@@ -1905,7 +1943,8 @@ body.has-modal {
 
 .fav-btn:focus-visible {
   outline: 2px solid var(--brand);
-  outline-offset: 1px;
+  /* Offset ≥ 2px pour un anneau clairement détaché (WCAG 2.4.11). */
+  outline-offset: 2px;
 }
 
 /* Lignes de matchs : l'étoile vit dans .match-row__team (flex, gap 4px) —

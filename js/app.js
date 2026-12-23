@@ -352,6 +352,8 @@ const state = {
   standingsFailures: new Map(),
   standingsRetryTimers: new Map(),
   standingsVisible: new Set(),
+  /** [Ticket 2] Cartes classement à relancer à la reprise de pause. */
+  standingsPendingRetry: new Set(),
   /** [Changement de langue] Compteur pour ignorer les réponses obsolètes. */
   langGeneration: 0,
   /** [Fraîcheur] Métadonnées (en-têtes X-Pitchside-*) de la dernière réponse
@@ -2137,11 +2139,16 @@ function clearStandingsRetry(code) {
   const timer = state.standingsRetryTimers.get(code);
   if (timer) clearTimeout(timer);
   state.standingsRetryTimers.delete(code);
+  // [Ticket 2] Retirée aussi de la liste « à relancer » (chargée avec succès,
+  // sortie du viewport ou relancée manuellement).
+  state.standingsPendingRetry.delete(code);
 }
 
 function clearAllStandingsRetries() {
   for (const timer of state.standingsRetryTimers.values()) clearTimeout(timer);
   state.standingsRetryTimers.clear();
+  // [Ticket 2] Aucun retry non plus en attente de relance.
+  state.standingsPendingRetry.clear();
 }
 
 /** [B] Backoff exponentiel borné entre la base et le plafond configurés. */
@@ -2160,6 +2167,13 @@ function recordStandingsFailure(code) {
 }
 
 function scheduleStandingsRetry(code, delay) {
+  // [Ticket 2] En pause : aucun timer programmé ; la carte est marquée « à
+  // relancer » pour la reprise de pause.
+  if (refreshPaused) {
+    clearStandingsRetry(code);
+    state.standingsPendingRetry.add(code);
+    return;
+  }
   clearStandingsRetry(code);
   const timer = setTimeout(() => {
     state.standingsRetryTimers.delete(code);
@@ -2644,15 +2658,20 @@ function updateRefreshToggleUI() {
 /** [Ticket 2] Bascule la pause de l'actualisation automatique.
  *  Pause : timers en cours annulés (fixtures, news, standings) et tout
  *  réarmement automatique neutralisé par les gardes de armPollTimer,
- *  runPollTick, schedulePolling, resumePolling et handlePollOutcome ; le
- *  backoff et le clamp X-Pitchside-Poll-After (bornes 15–3600 s, repli 60 s)
- *  sont inchangés. La navigation manuelle (setLanguage, retry, dates,
- *  compétitions) continue de charger les données : requestRefresh n'est pas
- *  bloqué, seuls les déclenchements automatiques le sont.
- *  Reprise : un appel immédiat (fixtures, puis news si déjà chargé), puis la
- *  chaîne pilotée par X-Pitchside-Poll-After reprend via handlePollOutcome ;
- *  inFlight/pendingOptions évitent tout doublon de requête. Onglet masqué :
- *  aucune relance immédiate (la reprise visible gérera via resumePolling). */
+ *  runPollTick, schedulePolling, resumePolling et handlePollOutcome ; les
+ *  retries standings programmés sont aussi annulés (clearAllStandingsRetries)
+ *  et tout retry futur pendant la pause est marqué « à relancer » sans timer
+ *  (scheduleStandingsRetry) ; le backoff et le clamp X-Pitchside-Poll-After
+ *  (bornes 15–3600 s, repli 60 s) sont inchangés. La navigation manuelle
+ *  (setLanguage, retry, dates, compétitions) continue de charger les données :
+ *  requestRefresh n'est pas bloqué, seuls les déclenchements automatiques le
+ *  sont.
+ *  Reprise : un appel immédiat (fixtures, puis news sans condition), puis les
+ *  cartes classement « à relancer » encore visibles sont relancées étalées
+ *  ~300 ms ; enfin la chaîne pilotée par X-Pitchside-Poll-After reprend via
+ *  handlePollOutcome ; inFlight/pendingOptions évitent tout doublon de
+ *  requête. Onglet masqué : aucune relance immédiate (la reprise visible
+ *  gérera via resumePolling). */
 function setRefreshPaused(paused) {
   refreshPaused = paused;
   try {
@@ -2672,12 +2691,26 @@ function setRefreshPaused(paused) {
       POLL[type].timer = null;
       POLL[type].pendingOptions = null;
     }
+    // [Ticket 2] Aucun timer de retry standings ne reste actif en pause ; les
+    // échecs survenant pendant la pause passeront par scheduleStandingsRetry,
+    // qui les marque « à relancer » sans créer de timer.
+    clearAllStandingsRetries();
   }
   updateRefreshToggleUI();
   updateFreshnessDisplay(); // mention + annonce reflètent l'état de pause
   if (!paused && !document.hidden) {
     requestRefresh("fixtures", { silent: true });
-    if (state.loaded.news) requestRefresh("news", { silent: true });
+    requestRefresh("news", { silent: true });
+    // [Ticket 2] Cartes classement « à relancer » encore visibles : relancées
+    // avec un étalement ~300 ms (quota) via le chemin gardé existant
+    // (visibilité + section vérifiées, attemptStandingsLoad donc backoff et
+    // verrous loaded/loading respectés). Les cartes non visibles ne sont pas
+    // relancées (l'IntersectionObserver s'en chargera). Si la pause reprend
+    // pendant l'étalement, clearAllStandingsRetries annulera ces timers.
+    const toRetry = [...state.standingsPendingRetry]
+      .filter((code) => state.standingsVisible.has(code));
+    state.standingsPendingRetry.clear();
+    toRetry.forEach((code, i) => scheduleStandingsRetry(code, i * 300));
     // Chaîne standings : son timer a été annulé à la mise en pause ; le
     // réarmer ici (sans requête immédiate). armStandingsPollTimer ne fait
     // rien si aucun classement n'est chargé et n'écrase pas un timer déjà
@@ -3143,6 +3176,9 @@ async function init() {
   renderFavorites();
   showSkeletons();
 
+  // [WCAG 2.2.2] Premier chargement de page = contenu, pas actualisation
+  // automatique : init charge fixtures/news/classements même en pause ; seul
+  // le polling automatique est suspendu (schedulePolling sort si refreshPaused).
   // [A] Pas de préchargement automatique : l'IntersectionObserver s'en charge.
   // [P1] allSettled : un échec n'empêche ni les autres chargements ni le polling.
   const results = await Promise.allSettled(
