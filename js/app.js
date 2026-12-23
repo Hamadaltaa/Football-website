@@ -33,6 +33,8 @@ const API_CONFIG = {
   favorites: "/api/favorites",
   /** [A] Grands championnats d'abord (ordre visuel = ordre de chargement). */
   standingsLeagues: ["PL", "FL1", "PD", "BL1", "SA", "DED"],
+  /** Conservé pour référence : le scheduler (11bis) n'utilise plus de délai
+   *  fixe — pollAfterMs de l'en-tête X-Pitchside-Poll-After, sinon 60 s. */
   pollMs: {
     fixtures: 30000,
     standings: 300000,
@@ -80,6 +82,9 @@ const I18N = {
     "fixtures.retry": "Réessayer",
     "standings.empty": "Classement indisponible.",
     "standings.season": "Saison",
+    "freshness.updated": "Mis à jour {relative}",
+    "freshness.updatedStale": "Mis à jour {relative} · Données potentiellement anciennes",
+    "freshness.stale": "Données potentiellement anciennes",
     "table.pos": "Pos", "table.team": "Équipe",
     "table.pl": "J", "table.w": "G", "table.d": "N", "table.l": "P",
     "table.gf": "BP", "table.ga": "BC", "table.gd": "Diff", "table.pts": "Pts",
@@ -167,6 +172,9 @@ const I18N = {
     "fixtures.retry": "Try again",
     "standings.empty": "Standings unavailable.",
     "standings.season": "Season",
+    "freshness.updated": "Updated {relative}",
+    "freshness.updatedStale": "Updated {relative} · Data may be outdated",
+    "freshness.stale": "Data may be outdated",
     "table.pos": "Pos", "table.team": "Team",
     "table.pl": "P", "table.w": "W", "table.d": "D", "table.l": "L",
     "table.gf": "GF", "table.ga": "GA", "table.gd": "GD", "table.pts": "Pts",
@@ -252,6 +260,9 @@ const I18N = {
     "fixtures.retry": "إعادة المحاولة",
     "standings.empty": "الترتيب غير متاح.",
     "standings.season": "الموسم",
+    "freshness.updated": "آخر تحديث {relative}",
+    "freshness.updatedStale": "آخر تحديث {relative} · بيانات قد تكون قديمة",
+    "freshness.stale": "بيانات قد تكون قديمة",
     "table.pos": "المركز", "table.team": "الفريق",
     "table.pl": "لعب", "table.w": "فاز", "table.d": "تعادل", "table.l": "خسر",
     "table.gf": "له", "table.ga": "عليه", "table.gd": "الفارق", "table.pts": "النقاط",
@@ -341,6 +352,11 @@ const state = {
   standingsVisible: new Set(),
   /** [Changement de langue] Compteur pour ignorer les réponses obsolètes. */
   langGeneration: 0,
+  /** [Fraîcheur] Métadonnées (en-têtes X-Pitchside-*) de la dernière réponse
+   *  /api/scores : { updatedAt, pollAfterMs, stale } ou null. */
+  fixturesMeta: null,
+  /** [Fraîcheur] Métadonnées par code pour les classements chargés. */
+  standingsMeta: new Map(),
   /** Auth : jamais de mot de passe dans state. */
   auth: { user: null, tab: "login", busy: false, errorKey: null },
   /** Favoris locaux (équipes + compétitions), sans compte. */
@@ -377,8 +393,16 @@ const esc = (value) =>
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[chr]);
 
-function t(key) {
-  return I18N[state.lang]?.[key] ?? I18N.en[key] ?? key;
+/** Traduit une clé ; vars remplace les jetons {nom} dans la valeur
+ *  (interpolation simple, sans effet de bord sur les appels existants). */
+function t(key, vars) {
+  const value = I18N[state.lang]?.[key] ?? I18N.en[key] ?? key;
+  if (!vars) return value;
+  let out = String(value);
+  for (const [name, replacement] of Object.entries(vars)) {
+    out = out.split(`{${name}}`).join(String(replacement ?? ""));
+  }
+  return out;
 }
 
 function loc(field) {
@@ -541,6 +565,75 @@ async function apiRequest(path, { method = "GET", body = null, token = null } = 
 
 async function apiGet(path) {
   return apiRequest(path);
+}
+
+/* --------------------------------------------------------------------------
+   5ter. Variantes API avec métadonnées de fraîcheur (scores + classements)
+
+   Uniquement pour /api/scores et /api/standings/{code} : auth, favoris et
+   articles.json conservent apiRequest/apiGet inchangés.
+   -------------------------------------------------------------------------- */
+
+/** Bornes du délai de polling conseillé (X-Pitchside-Poll-After, en secondes). */
+const POLL_MIN_MS = 15000;   // 15 s
+const POLL_MAX_MS = 3600000; // 3600 s
+const POLL_DEFAULT_MS = 60000; // repli : 60 s
+
+/** Parse X-Pitchside-Poll-After (secondes) → millisecondes bornées 15–3600 s,
+ *  ou null si absent/invalide/négatif. */
+function parsePollAfterMs(headerValue) {
+  if (typeof headerValue !== "string") return null;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return null;
+  const seconds = Number(trimmed);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return Math.min(Math.max(seconds * 1000, POLL_MIN_MS), POLL_MAX_MS);
+}
+
+/** Construit { updatedAt, pollAfterMs, stale } depuis les en-têtes exposés
+ *  CORS ; pour les classements, repli sur body.updated_at / body.stale. */
+function buildPitchsideMeta(response, data, { isStandings = false } = {}) {
+  let updatedAt = null;
+  const updatedHeader = response.headers.get("X-Pitchside-Updated-At");
+  if (updatedHeader) {
+    const parsed = new Date(updatedHeader);
+    if (!Number.isNaN(parsed.getTime())) updatedAt = updatedHeader;
+  }
+  if (updatedAt === null && isStandings
+      && data && typeof data.updated_at === "string") {
+    const parsed = new Date(data.updated_at);
+    if (!Number.isNaN(parsed.getTime())) updatedAt = data.updated_at;
+  }
+
+  let pollAfterMs = parsePollAfterMs(response.headers.get("X-Pitchside-Poll-After"));
+  if (pollAfterMs === null) pollAfterMs = POLL_DEFAULT_MS;
+
+  const cacheHeader = (response.headers.get("X-Pitchside-Cache") ?? "")
+    .trim().toLowerCase();
+  let stale = cacheHeader === "stale";
+  if (!stale && isStandings && data?.stale === true) stale = true;
+
+  return { updatedAt, pollAfterMs, stale };
+}
+
+/** GET JSON avec métadonnées de fraîcheur. Mêmes erreurs typées que
+ *  apiRequest (réseau/timeout/HTTP/JSON invalide). Ne change pas apiGet. */
+async function apiGetWithMeta(path, { isStandings = false } = {}) {
+  const { response, text } = await requestText(`${API_CONFIG.baseUrl}${path}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) {
+    throw new ApiError(statusKind(response.status), response.status, extractErrorCode(text));
+  }
+  if (!text || !text.trim()) throw new ApiError("invalid");
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ApiError("invalid");
+  }
+  return { data, meta: buildPitchsideMeta(response, data, { isStandings }) };
 }
 
 /* --------------------------------------------------------------------------
@@ -2165,7 +2258,7 @@ async function loadStanding(code) {
   encodeURIComponent(code),
 );
 
-const payload = await apiGet(standingsUrl);
+const { data: payload, meta } = await apiGetWithMeta(standingsUrl, { isStandings: true });
 
     if (state.standingsGenerations.get(code) !== generation) return;
 
@@ -2176,6 +2269,9 @@ const payload = await apiGet(standingsUrl);
       state.standingsLoadedCodes.add(code);
       state.standingsFailures.delete(code);
       clearStandingsRetry(code);
+      state.standingsMeta.set(code, meta);
+      updateFreshnessDisplay();
+      armStandingsPollTimer(meta.pollAfterMs);
     } else {
       // [B] Réponse vide = échec : on n'enregistre pas un faux classement.
       console.warn(`[standings:${code}] Réponse vide, reprise programmée.`);
@@ -2227,31 +2323,45 @@ function showSkeletons() {
   }
 }
 
+/** Renvoie toujours un résultat exploitable par le scheduler :
+ *  { ok, obsolete?, meta? }. Ne lève jamais (erreur réseau capturée). */
 async function refreshFixtures({ silent = false } = {}) {
   const root = $("#fixtures");
-  if (!root) return;
+  if (!root) return { ok: false };
   const generation = state.langGeneration;
   if (!silent && !state.loaded.fixtures) {
     root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.loading"))}</p>`;
   }
   try {
-    const data = await loadResource("fixtures");
-    if (generation !== state.langGeneration) return; // réponse obsolète
-    state.data.fixtures = data;
+    const { data, meta } = await apiGetWithMeta(
+      API_CONFIG.endpoints.fixtures.replace("{lang}", encodeURIComponent(state.lang)),
+    );
+    if (generation !== state.langGeneration) return { ok: false, obsolete: true }; // réponse obsolète
+    state.data.fixtures = adaptScores(data);
     state.fixturesError = false;
+    state.fixturesMeta = meta;
+    // Chargement initial possible hors scheduler : le délai conseillé de
+    // l'en-tête s'applique aussi au prochain timer armé par schedulePolling.
+    if (Number.isFinite(meta?.pollAfterMs) && meta.pollAfterMs > 0) {
+      POLL.fixtures.baseDelayMs = meta.pollAfterMs;
+    }
     renderFixtures();
     renderRibbon();
     state.loaded.fixtures = true;
+    updateFreshnessDisplay();
+    return { ok: true, meta };
   } catch (error) {
-    if (generation !== state.langGeneration) return;
+    if (generation !== state.langGeneration) return { ok: false, obsolete: true };
     state.fixturesError = true;
     state.fixturesErrorKey = apiErrorKey(error);
     renderFixtures();
     renderRibbon(); // [A] Masque immédiatement les pastilles LIVE obsolètes.
     console.warn("[fixtures]", error);
+    return { ok: false };
   }
 }
 
+/** Renvoie un résultat exploitable par le scheduler : { ok }. */
 async function refreshNews({ silent = false } = {}) {
   if (!silent && !state.loaded.news) showSkeletons();
   try {
@@ -2261,11 +2371,13 @@ async function refreshNews({ silent = false } = {}) {
     state.newsError = false;
     renderNews();
     state.loaded.news = true;
+    return { ok: true };
   } catch (error) {
     console.warn("[news]", error);
     state.newsError = true;
     state.newsErrorKey = apiErrorKey(error);
     renderNews();
+    return { ok: false };
   }
 }
 
@@ -2275,50 +2387,354 @@ async function refreshStandings() {
   renderStandings();
 }
 
-/** [F] Rafraîchit les classements chargés, en série, avec validation. */
+/** [F] Rafraîchit les classements chargés, en série, avec validation.
+ *  Renvoie un résultat exploitable par le scheduler :
+ *  { ok, meta } où meta est l'agrégat des classements chargés (null si
+ *  aucun classement chargé). Ne lève jamais. */
 async function refreshLoadedStandings() {
-  for (const code of [...state.standingsLoadedCodes]) {
+  const root = $("#standings-layout");
+  if (!root) return { ok: false };
+  const codes = [...state.standingsLoadedCodes];
+  if (codes.length === 0) return { ok: true, meta: null }; // rien chargé : neutre
+  let success = 0;
+  let failure = 0;
+  for (const code of codes) {
     const generation = (state.standingsGenerations.get(code) ?? 0) + 1;
     state.standingsGenerations.set(code, generation);
     await acquireStandingsSlot();
     try {
-      const payload = await apiGet(
+      const { data: payload, meta } = await apiGetWithMeta(
         API_CONFIG.endpoints.standings.replace("{comp}", encodeURIComponent(code)),
+        { isStandings: true },
       );
       if (state.standingsGenerations.get(code) !== generation) continue;
       const adapted = adaptStandings(payload, code);
       // [F] Ne remplace pas un classement valide par du vide.
       if (adapted.rows.length > 0) {
         state.data.standings[code] = adapted;
+        state.standingsMeta.set(code, meta);
         renderStandingCard(code);
+        success += 1;
+      } else {
+        // Réponse vide = échec : on conserve les données courantes.
+        console.warn(`[standings:${code}] refresh vide, données conservées.`);
+        failure += 1;
       }
     } catch (error) {
       console.warn(`[standings:${code}] refresh failed`, error);
+      failure += 1;
     } finally {
       releaseStandingsSlot();
     }
   }
+  updateFreshnessDisplay();
+  return { ok: failure === 0 && success > 0, meta: aggregateStandingsMeta() };
 }
 
-const REFRESHERS = { fixtures: refreshFixtures, news: refreshNews };
+const REFRESHERS = {
+  fixtures: refreshFixtures,
+  news: refreshNews,
+  standings: refreshLoadedStandings,
+};
 
+/* --------------------------------------------------------------------------
+   11bis. Scheduler de polling — chaînes de setTimeout (jamais setInterval)
+
+   Délai normal : pollAfterMs de l'en-tête (borné 15–3600 s), sinon 60 s.
+   Après échec : backoff exponentiel min(base * 2^failures, 300000) ;
+   après succès : failures remis à 0 et délai de l'en-tête.
+   -------------------------------------------------------------------------- */
+
+const POLL_TYPES = ["fixtures", "standings", "news"];
+
+/** État par type : échecs, délai de base, timer, prochaine échéance,
+ *  requête en cours (inFlight) et demande coalescée (pendingOptions). */
+const POLL = {
+  fixtures: { failures: 0, baseDelayMs: POLL_DEFAULT_MS, timer: null, nextDueAt: 0, inFlight: false, pendingOptions: null },
+  standings: { failures: 0, baseDelayMs: POLL_DEFAULT_MS, timer: null, nextDueAt: 0, inFlight: false, pendingOptions: null },
+  news: { failures: 0, baseDelayMs: POLL_DEFAULT_MS, timer: null, nextDueAt: 0, inFlight: false, pendingOptions: null },
+};
+
+/** Arme le timer d'un type. Onglet masqué : met à jour nextDueAt sans armer
+ *  de timer (la reprise visible décidera). */
+function armPollTimer(type, delayMs) {
+  const p = POLL[type];
+  clearTimeout(p.timer);
+  p.timer = null;
+  p.nextDueAt = Date.now() + Math.max(delayMs, 0);
+  if (document.hidden) return;
+  const delay = Math.max(delayMs, 0);
+  p.timer = setTimeout(() => {
+    p.timer = null;
+    if (document.hidden) return; // ne jamais lancer de requête si masqué
+    runPollTick(type);
+  }, delay);
+}
+
+function runPollTick(type) {
+  requestRefresh(type, { silent: true });
+}
+
+/** Résultat d'un rafraîchissement : succès → reset échecs + délai de base ;
+ *  échec → failures++ et backoff borné à 300 s ; réponse obsolète (langue
+ *  changée) → ni succès ni échec, délai courant conservé. */
+function handlePollOutcome(type, result) {
+  if (!result || result.obsolete) {
+    if (!document.hidden) armPollTimer(type, POLL[type].baseDelayMs);
+    return;
+  }
+  const p = POLL[type];
+  if (result.ok) {
+    p.failures = 0;
+    if (Number.isFinite(result.meta?.pollAfterMs) && result.meta.pollAfterMs > 0) {
+      p.baseDelayMs = result.meta.pollAfterMs;
+    }
+    armPollTimer(type, p.baseDelayMs);
+  } else {
+    p.failures += 1;
+    const delay = Math.min(p.baseDelayMs * 2 ** p.failures, 300000);
+    armPollTimer(type, delay);
+  }
+}
+
+/** Lance le rafraîchissement d'un type sans jamais deux requêtes simultanées :
+ *  une demande pendant une requête en cours est mémorisée (coalescée) et
+ *  exécutée une fois la requête courante terminée. */
+function requestRefresh(type, options = {}) {
+  const p = POLL[type];
+  if (p.inFlight) {
+    p.pendingOptions = { ...options };
+    return;
+  }
+  p.inFlight = true;
+  const finish = (result) => {
+    p.inFlight = false;
+    handlePollOutcome(type, result);
+    if (p.pendingOptions) {
+      const next = p.pendingOptions;
+      p.pendingOptions = null;
+      requestRefresh(type, next);
+    }
+  };
+  Promise.resolve()
+    .then(() => REFRESHERS[type]?.(options) ?? { ok: false })
+    .then(finish)
+    .catch(() => finish({ ok: false }));
+}
+
+/** Délai de polling des classements : le PLUS COURT pollAfterMs valide parmi
+ *  les classements chargés. Le repli 60 s ne s'applique QUE si aucun
+ *  classement chargé n'a de pollAfterMs valide (jamais de plafonnement à
+ *  60 s d'un en-tête plus long, ex. 300 s ou 1800 s). */
+function standingsPollDelay() {
+  let delay = null;
+  for (const code of state.standingsLoadedCodes) {
+    const meta = state.standingsMeta.get(code);
+    if (Number.isFinite(meta?.pollAfterMs) && meta.pollAfterMs > 0) {
+      delay = delay === null ? meta.pollAfterMs : Math.min(delay, meta.pollAfterMs);
+    }
+  }
+  return delay ?? POLL_DEFAULT_MS;
+}
+
+/** Réarme le timer standings après un chargement initial ou un refresh,
+ *  sans écraser un timer déjà plus urgent (nextDueAt plus proche).
+ *  La base de backoff (baseDelayMs) est aussi alignée sur le délai conseillé
+ *  agréger : un échec ultérieur du refresh des classements backoff sur
+ *  l'en-tête, pas sur le repli 60 s. Le backoff propre aux classements
+ *  (state.standingsFailures, standingsRetryTimers) reste inchangé. */
+function armStandingsPollTimer(pollAfterMs) {
+  if (document.hidden) return;
+  if (state.standingsLoadedCodes.size === 0) return;
+  const p = POLL.standings;
+  const delay = standingsPollDelay();
+  p.baseDelayMs = delay;
+  const nextDue = Date.now() + delay;
+  if (p.timer && p.nextDueAt <= nextDue) return; // timer existant plus urgent
+  armPollTimer("standings", delay);
+}
+
+/** (Re)planifie les chaînes de polling — appels : init, retour bfcache. */
 function schedulePolling() {
-  for (const [key, delay] of Object.entries(API_CONFIG.pollMs)) {
-    if (key === "standings") continue;
-    if (!delay || delay < 1000) continue;
-    clearInterval(timers[key]);
-    timers[key] = setInterval(() => {
-      if (document.hidden) return;
-      REFRESHERS[key]?.({ silent: true });
-    }, delay);
+  if (document.hidden) return;
+  armPollTimer("fixtures", POLL.fixtures.baseDelayMs);
+  armPollTimer("news", POLL.news.baseDelayMs);
+  if (state.standingsLoadedCodes.size > 0) {
+    // Base de backoff alignée sur le délai conseillé agrégé (en-tête).
+    POLL.standings.baseDelayMs = standingsPollDelay();
+    armPollTimer("standings", POLL.standings.baseDelayMs);
   }
-  clearInterval(timers.standings);
-  if (API_CONFIG.pollMs.standings >= 1000) {
-    timers.standings = setInterval(() => {
-      if (document.hidden) return;
-      refreshLoadedStandings().catch((error) => console.warn("[standings] refresh", error));
-    }, API_CONFIG.pollMs.standings);
+}
+
+/** Onglet masqué : suspend les rafraîchissements réseau (aucun timer armé). */
+function suspendPolling() {
+  for (const type of POLL_TYPES) {
+    clearTimeout(POLL[type].timer);
+    POLL[type].timer = null;
   }
+}
+
+/** Retour visible : pour chaque type, échéance dépassée → rafraîchir
+ *  immédiatement, sinon réarmer pour le temps restant ; jamais de requête
+ *  simultanée si une requête du même type est déjà en cours. */
+function resumePolling() {
+  if (document.hidden) return;
+  for (const type of POLL_TYPES) {
+    const p = POLL[type];
+    if (p.timer) continue; // déjà armé
+    if (p.inFlight) continue; // la requête en cours se chargera de réarmer
+    if (type === "standings" && state.standingsLoadedCodes.size === 0) continue;
+    if (Date.now() >= p.nextDueAt) {
+      runPollTick(type);
+    } else {
+      armPollTimer(type, p.nextDueAt - Date.now());
+    }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   11ter. Mention de fraîcheur (FR/EN/AR, RTL) — aucune requête réseau
+
+   Deux <p class="favorites-card__note" hidden> créés une fois depuis JS,
+   HORS des zones aria-live (#fixtures est aria-live="polite"), plus une
+   unique région role="status" visuellement masquée pour l'annonce du
+   passage à l'état « périmé ». Recalcul local toutes les 30 s via une
+   chaîne de setTimeout (jamais setInterval).
+   -------------------------------------------------------------------------- */
+
+let freshnessTicker = null;
+/** L'annonce « données potentiellement anciennes » a-t-elle déjà été émise
+ *  pour l'état global périmé courant ? */
+let staleAnnounced = false;
+
+/** Crée une seule fois les nœuds de fraîcheur et la région d'annonce. */
+function ensureFreshnessNodes() {
+  const fixtures = document.getElementById("fixtures");
+  if (fixtures && !document.getElementById("fixtures-freshness")) {
+    const note = document.createElement("p");
+    note.className = "favorites-card__note";
+    note.id = "fixtures-freshness";
+    note.hidden = true;
+    fixtures.after(note); // HORS de #fixtures (aria-live="polite")
+  }
+  const layout = document.getElementById("standings-layout");
+  if (layout && !document.getElementById("standings-freshness")) {
+    const note = document.createElement("p");
+    note.className = "favorites-card__note";
+    note.id = "standings-freshness";
+    note.hidden = true;
+    layout.after(note);
+  }
+  if (!document.getElementById("freshness-status")) {
+    const status = document.createElement("div");
+    status.className = "visually-hidden";
+    status.id = "freshness-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    status.setAttribute("aria-atomic", "true");
+    document.body.appendChild(status);
+  }
+}
+
+/** Agrégat des classements chargés : updatedAt = la date la plus ANCIENNE,
+ *  stale = vrai si au moins un classement chargé est stale ; null si aucun
+ *  classement chargé (pas de mention). */
+function aggregateStandingsMeta() {
+  const metas = [];
+  for (const code of state.standingsLoadedCodes) {
+    const meta = state.standingsMeta.get(code);
+    if (meta) metas.push(meta);
+  }
+  if (metas.length === 0) return null;
+  let updatedAt = null;
+  let oldest = Infinity;
+  for (const meta of metas) {
+    if (!meta.updatedAt) continue;
+    const time = new Date(meta.updatedAt).getTime();
+    if (Number.isNaN(time)) continue;
+    if (time < oldest) {
+      oldest = time;
+      updatedAt = meta.updatedAt;
+    }
+  }
+  const stale = metas.some((meta) => meta.stale === true);
+  return { updatedAt, stale, pollAfterMs: standingsPollDelay() };
+}
+
+/** Texte de la mention pour une métadonnée, ou null si rien à afficher.
+ *  Le relatif réutilise fmtRelative (Intl.RelativeTimeFormat, jours/heures/
+ *  minutes, moins d'une minute → « maintenant »). */
+function freshnessText(meta) {
+  if (!meta) return null;
+  const relative = meta.updatedAt ? fmtRelative(meta.updatedAt) : "";
+  if (meta.stale) {
+    return relative ? t("freshness.updatedStale", { relative }) : t("freshness.stale");
+  }
+  return relative ? t("freshness.updated", { relative }) : null;
+}
+
+/** Recalcule et affiche les deux mentions + l'annonce lecteur d'écran.
+ *  Aucune requête réseau. Appelé après chaque réponse, au changement de
+ *  langue, au retour bfcache et par le ticker local de 30 s. */
+function updateFreshnessDisplay() {
+  const fixturesEl = document.getElementById("fixtures-freshness");
+  const standingsEl = document.getElementById("standings-freshness");
+  const statusEl = document.getElementById("freshness-status");
+
+  const fixturesMeta = state.fixturesMeta;
+  const fixturesText = freshnessText(fixturesMeta);
+  if (fixturesEl) {
+    if (fixturesText) {
+      fixturesEl.textContent = fixturesText;
+      fixturesEl.hidden = false;
+    } else {
+      fixturesEl.textContent = "";
+      fixturesEl.hidden = true;
+    }
+  }
+
+  // Aucun classement chargé → pas de mention.
+  const standingsMeta = state.standingsLoadedCodes.size > 0
+    ? aggregateStandingsMeta()
+    : null;
+  const standingsText = freshnessText(standingsMeta);
+  if (standingsEl) {
+    if (standingsText) {
+      standingsEl.textContent = standingsText;
+      standingsEl.hidden = false;
+    } else {
+      standingsEl.textContent = "";
+      standingsEl.hidden = true;
+    }
+  }
+
+  // Annonce lecteur d'écran : UNE SEULE annonce courte au passage de
+  // l'état global « normal » à « périmé » ; pas de répétition tant que
+  // l'état reste périmé (même pendant le recalcul de 30 s) ; remise à vide
+  // silencieuse au retour à la normale pour permettre une future transition.
+  const globalStale = Boolean(fixturesMeta?.stale) || Boolean(standingsMeta?.stale);
+  if (statusEl) {
+    if (globalStale && !staleAnnounced) {
+      statusEl.textContent = t("freshness.stale");
+      staleAnnounced = true;
+    } else if (!globalStale) {
+      statusEl.textContent = "";
+      staleAnnounced = false;
+    }
+    // globalStale && staleAnnounced : aucune nouvelle annonce.
+  }
+}
+
+/** Ticker local de fraîcheur : recalcul toutes les 30 s, chaîne de
+ *  setTimeout (jamais setInterval), aucune requête réseau. */
+function startFreshnessTicker() {
+  clearTimeout(freshnessTicker);
+  const tick = () => {
+    freshnessTicker = null;
+    updateFreshnessDisplay();
+    freshnessTicker = setTimeout(tick, 30000);
+  };
+  freshnessTicker = setTimeout(tick, 30000);
 }
 
 /* --------------------------------------------------------------------------
@@ -2360,11 +2776,12 @@ function setLanguage(lang) {
   applyStaticI18n();
   renderAuthModal(); // après applyStaticI18n : réappliquer les textes de la modale
   renderAll();
+  updateFreshnessDisplay(); // mentions recalculées dans la nouvelle langue
 
   if (API_CONFIG.endpoints.fixtures) {
-    refreshFixtures({ silent: true });
+    requestRefresh("fixtures", { silent: true });
   }
-  if (!state.loaded.news) refreshNews({ silent: true });
+  if (!state.loaded.news) requestRefresh("news", { silent: true });
 }
 
 /* --------------------------------------------------------------------------
@@ -2378,14 +2795,14 @@ function bindEvents() {
   document.addEventListener("click", (event) => {
     if (event.target.closest('[data-action="retry-fixtures"]')) {
       state.loaded.fixtures = false;
-      refreshFixtures();
+      requestRefresh("fixtures");
     }
     if (event.target.closest('[data-action="retry-news"]')) {
       state.loaded.news = false;
       state.newsError = false;
       const grid = $("#news-grid");
       if (grid) grid.innerHTML = "";
-      refreshNews();
+      requestRefresh("news");
     }
     if (event.target.closest('[data-action="auth-open"]')) {
       const trigger = event.target.closest('[data-action="auth-open"]');
@@ -2507,11 +2924,23 @@ function bindEvents() {
     if (!event.persisted) return;
     // Retour depuis le bfcache : on relance ce que teardown() a arrêté.
     schedulePolling();
+    startFreshnessTicker();
     renderStandings();
+    updateFreshnessDisplay(); // mention recalculée au retour du bfcache
     // Les favoris ont pu changer hors de cet onglet : relecture locale du
     // stockage puis rafraîchissement de l'affichage sans requête réseau.
     loadFavorites();
     onFavoritesChanged();
+  });
+
+  // Onglet masqué : suspend le polling réseau ; au retour visible, chaque
+  // type échu rafraîchit immédiatement, sinon réarme pour le temps restant.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      suspendPolling();
+    } else {
+      resumePolling();
+    }
   });
 
   // [Multi-onglets] Un changement depuis un autre onglet (ou localStorage.clear,
@@ -2524,9 +2953,17 @@ function bindEvents() {
   });
 }
 
-/** [P2] Arrête timers et observers (fermeture d'onglet, bfcache). */
+/** [P2] Arrête timers et observers (fermeture d'onglet, bfcache) :
+ *  chaînes de polling, ticker local de fraîcheur et push favoris. */
 function teardown() {
-  for (const key of Object.keys(timers)) clearInterval(timers[key]);
+  for (const type of POLL_TYPES) {
+    clearTimeout(POLL[type].timer);
+    POLL[type].timer = null;
+  }
+  clearTimeout(freshnessTicker);
+  freshnessTicker = null;
+  clearTimeout(timers.favoritesPush);
+  timers.favoritesPush = null;
   clearAllStandingsRetries();
   state.standingsObserver?.disconnect();
   state.standingsObserver = null;
@@ -2553,6 +2990,7 @@ async function init() {
   applyStaticI18n();
 
   bindEvents();
+  ensureFreshnessNodes(); // mentions de fraîcheur + région d'annonce (une seule fois)
   renderAuthHeader();
   loadFavorites(); // [M4] favoris de l'appareil chargés avant la session
   restoreAuthSession();
@@ -2568,6 +3006,9 @@ async function init() {
     if (result.status === "rejected") console.error("[init]", result.reason);
   }
   schedulePolling();
+  // Ticker local de fraîcheur (30 s, aucune requête) : démarré dès le
+  // chargement initial ; idempotent (clearTimeout préalable).
+  startFreshnessTicker();
 
   // [M1] Rien sur l'état (favoris, utilisateur) : uniquement la config, les
   // traductions et verify (qui lit state par fermeture lexicale).
