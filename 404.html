@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Page introuvable — Pitchside</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
+           box-sizing: border-box; background: #0b1220; color: #e9edf5; text-align: center;
+           font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6; }
+    .code { margin: 0; color: #8bff65; font-size: 3rem; font-weight: 800; }
+    h1 { margin: 8px 0; font-size: 1.5rem; }
+    a { display: inline-block; margin-top: 16px; padding: 10px 20px; border-radius: 9px;
+        background: #8bff65; color: #09140c; font-weight: 700; text-decoration: none; }
+    a:focus-visible { outline: 2px solid #8bff65; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="code" dir="ltr">404</p>
+    <h1 id="title">Page introuvable</h1>
+    <p id="text">Cette page n'existe pas ou a été déplacée.</p>
+    <a id="home" href="./">Retour à l'accueil</a>
+  </main>
+  <script>
+    (function () {
+      var T = {
+        fr: ["Page introuvable", "Cette page n'existe pas ou a été déplacée.", "Retour à l'accueil"],
+        en: ["Page not found", "This page does not exist or has moved.", "Back to home"],
+        ar: ["الصفحة غير موجودة", "هذه الصفحة غير موجودة أو تم نقلها.", "العودة إلى الرئيسية"]
+      };
+      var lang = new URLSearchParams(location.search).get("lang");
+      if (!Object.prototype.hasOwnProperty.call(T, lang)) {
+        try { lang = localStorage.getItem("pitchside.lang"); } catch (e) { lang = null; }
+      }
+      if (!Object.prototype.hasOwnProperty.call(T, lang)) lang = "fr";
+
+      // GitHub Pages : le site est dans un sous-dossier portant le nom du dépôt.
+      var base = "/";
+      if (location.hostname.endsWith(".github.io")) {
+        var first = location.pathname.split("/")[1];
+        if (first) base = "/" + first + "/";
+      }
+
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+      document.title = T[lang][0] + " — Pitchside";
+      document.getElementById("title").textContent = T[lang][0];
+      document.getElementById("text").textContent = T[lang][1];
+      var home = document.getElementById("home");
+      home.textContent = T[lang][2];
+      home.href = base;
+    })();
+  </script>
+</body>
+</html>
