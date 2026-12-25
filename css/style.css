@@ -2173,3 +2173,22 @@ html[dir="rtl"] .match-row__score small {
   gap: 8px;
   margin-bottom: 12px;
 }
+
+.comp-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.comp-filter select {
+  max-width: 100%;
+  min-height: 36px;
+  padding-inline: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+}

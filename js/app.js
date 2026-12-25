@@ -78,6 +78,9 @@ const I18N = {
     "fixtures.yesterday": "Hier",
     "fixtures.today": "Aujourd'hui",
     "fixtures.tomorrow": "Demain",
+    "fixtures.compLabel": "Compétition",
+    "fixtures.compAll": "Toutes les compétitions",
+    "fixtures.compEmpty": "Aucune rencontre pour cette compétition.",
     "standings.empty": "Classement indisponible.",
     "standings.season": "Saison",
     "freshness.updated": "Mis à jour {relative}",
@@ -176,6 +179,9 @@ const I18N = {
     "fixtures.yesterday": "Yesterday",
     "fixtures.today": "Today",
     "fixtures.tomorrow": "Tomorrow",
+    "fixtures.compLabel": "Competition",
+    "fixtures.compAll": "All competitions",
+    "fixtures.compEmpty": "No fixtures for this competition.",
     "standings.empty": "Standings unavailable.",
     "standings.season": "Season",
     "freshness.updated": "Updated {relative}",
@@ -272,6 +278,9 @@ const I18N = {
     "fixtures.yesterday": "أمس",
     "fixtures.today": "اليوم",
     "fixtures.tomorrow": "غدًا",
+    "fixtures.compLabel": "المسابقة",
+    "fixtures.compAll": "كل المسابقات",
+    "fixtures.compEmpty": "لا توجد مباريات لهذه المسابقة.",
     "standings.empty": "الترتيب غير متاح.",
     "standings.season": "الموسم",
     "freshness.updated": "آخر تحديث {relative}",
@@ -390,6 +399,9 @@ const state = {
   favoritesMerging: false,
   /** Filtre « Mes favoris seulement » sur la liste des matchs. */
   favoritesOnly: false,
+  /** [Filtre compétition] Code de compétition sélectionné dans #comp-filter
+   *  ("" = toutes les compétitions). Non persisté. */
+  compFilter: "",
   /** [Jour] Décalage calendaire sélectionné : -1 (hier), 0 (aujourd'hui),
    *  1 (demain), par rapport à la date du jour à Casablanca. Non persisté :
    *  un rechargement de page revient à « Aujourd'hui ». */
@@ -1230,6 +1242,10 @@ const LEAGUE_NAMES = {
   ECL: { fr: "Ligue Europa Conférence", en: "Conference League", ar: "دوري المؤتمر الأوروبي" },
 };
 
+/** [Filtre compétition] Liste ordonnée des codes proposés dans #comp-filter.
+ *  DED (Eredivisie) existe déjà dans LEAGUE_NAMES : ne pas dupliquer. */
+const COMP_FILTER_CODES = ["PL", "CL", "FL1", "BL1", "SA", "DED", "PD"];
+
 /** [E] Calcul de gd fiable : API ou fallback gf - ga. */
 
 function adaptStandings(payload, code) {
@@ -1982,6 +1998,36 @@ function fixturesErrorMarkup() {
     </p>`;
 }
 
+/** [Filtre compétition] Reconstruit les options de #comp-filter par DOM
+ *  (createElement / textContent, aucune injection HTML). Conserve le choix
+ *  courant (state.compFilter) ; les libellés sont retraduits à chaque appel.
+ *  À appeler après applyStaticI18n() (init et changement de langue). */
+function populateCompFilter() {
+  const select = $("#comp-filter");
+  if (!select) return;
+
+  // Conserve le choix courant s'il est encore valide.
+  let kept = state.compFilter;
+  if (kept !== "" && !COMP_FILTER_CODES.includes(kept)) kept = "";
+
+  // Reconstruit les options (aucune chaîne HTML).
+  select.textContent = "";
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = t("fixtures.compAll");
+  select.appendChild(all);
+  for (const code of COMP_FILTER_CODES) {
+    const option = document.createElement("option");
+    option.value = code;
+    option.textContent = loc(LEAGUE_NAMES[code]) || code;
+    select.appendChild(option);
+  }
+
+  // Réapplique le choix conservé ; état state.compFilter cohérent.
+  select.value = kept;
+  state.compFilter = kept;
+}
+
 function renderFixtures() {
   const root = $("#fixtures");
   if (!root) return;
@@ -2006,17 +2052,27 @@ function renderFixtures() {
     return;
   }
 
-  // Filtre : ne garde que les matchs concernés ; les jours sans match
-  // favori disparaissent. Le bandeau LIVE (renderRibbon) n'est pas filtré.
-  const shown = state.favoritesOnly
-    ? days
-        .map((day) => ({ ...day, matches: day.matches.filter(matchIsFavorite) }))
-        .filter((day) => day.matches.length > 0)
-    : days;
+  // Filtres : compétition (ET logique avec « Mes favoris seulement »). Les
+  // jours sans aucun match après filtrage disparaissent. Le bandeau LIVE
+  // (renderRibbon) n'est pas filtré.
+  const compFilter = state.compFilter;
+  const shown = days
+    .map((day) => ({
+      ...day,
+      matches: day.matches.filter((match) => {
+        if (state.favoritesOnly && !matchIsFavorite(match)) return false;
+        if (compFilter && match.competitionCode !== compFilter) return false;
+        return true;
+      }),
+    }))
+    .filter((day) => day.matches.length > 0);
 
   if (!shown.length) {
+    // Jours présents mais aucun match après filtrage : message spécifique au
+    // filtre compétition ; sinon comportement « favoris » existant.
+    const stateKey = compFilter ? "fixtures.compEmpty" : "favorites.noneMatch";
     root.innerHTML = errorNotice
-      + `<p class="fixtures-card__state">${esc(t("favorites.noneMatch"))}</p>`;
+      + `<p class="fixtures-card__state">${esc(t(stateKey))}</p>`;
     return;
   }
 
@@ -3101,6 +3157,7 @@ function setLanguage(lang) {
   try { localStorage.setItem(STORAGE_KEY, lang); } catch { /* ignore */ }
 
   applyStaticI18n();
+  populateCompFilter(); // [Filtre compétition] options retraduites, choix conservé
   updateRefreshToggleUI(); // [Ticket 2] libellé du bouton dans la nouvelle langue
   renderAuthModal(); // après applyStaticI18n : réappliquer les textes de la modale
   renderAll();
@@ -3119,6 +3176,15 @@ function setLanguage(lang) {
 function bindEvents() {
   $("#lang-select")?.addEventListener("change", (event) => {
     setLanguage(event.target.value);
+  });
+
+  // [Filtre compétition] Change sur #comp-filter : valide la valeur puis
+  // re-rend uniquement la liste des matchs. Aucune requête réseau, le
+  // bandeau LIVE (#scores-ribbon) n'est pas touché.
+  $("#comp-filter")?.addEventListener("change", (event) => {
+    const value = event.target.value;
+    state.compFilter = COMP_FILTER_CODES.includes(value) ? value : "";
+    renderFixtures();
   });
 
   // [Ticket 2 — WCAG 2.2.2] Pause/reprise de l'actualisation automatique.
@@ -3331,6 +3397,7 @@ async function init() {
   const select = $("#lang-select");
   if (select) select.value = state.lang;
   applyStaticI18n();
+  populateCompFilter(); // [Filtre compétition] options dans la langue courante
   syncDaySwitchUI(); // [Jour] aria-pressed aligné sur state.dayOffset (défaut : aujourd'hui)
 
   bindEvents();
