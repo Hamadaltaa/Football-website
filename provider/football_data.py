@@ -217,6 +217,78 @@ def _team_id(team: Any) -> int | None:
     return None
 
 
+def _shootout_int(value: Any) -> int | None:
+    """Entier strict (bool exclu), None sinon."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def split_shootout_score(
+    score: Any,
+) -> tuple[int | None, int | None, int | None, int | None]:
+    """Sépare les tirs au but du score fourni par football-data.org.
+
+    Retourne ``(home, away, home_penalties, away_penalties)``.
+
+    Hors séance de tirs au but (``duration != "PENALTY_SHOOTOUT"``), retourne
+    ``fullTime.home``, ``fullTime.away``, ``None``, ``None`` tels quels, même
+    si les valeurs ne sont pas des entiers.
+
+    En cas de séance de tirs au but (``duration == "PENALTY_SHOOTOUT"``) :
+
+    - ``penalties`` est exposé dans les deux derniers éléments uniquement si
+      ``home`` et ``away`` sont tous deux des entiers stricts valides (sinon
+      ``(None, None)``).
+    - Si ``fullTime`` et ``penalties`` sont des entiers stricts valides et que
+      ``fullTime - penalties`` est positif ou nul des deux côtés, retourne ce
+      score ajusté accompagné des tirs au but.
+    - Sinon, si ``regularTime`` contient deux entiers stricts valides, retourne
+      ``regularTime + extraTime`` (un côté ``extraTime`` absent ou non entier
+      strict compte pour 0) avec les tirs au but.
+    - Sinon, retourne ``None, None`` avec les tirs au but ; ne retombe jamais
+      sur ``fullTime``.
+
+    Ne lève jamais d'exception.
+    """
+    score_dict = _as_dict(score)
+    if score_dict.get("duration") != "PENALTY_SHOOTOUT":
+        full_time = _as_dict(score_dict.get("fullTime"))
+        return full_time.get("home"), full_time.get("away"), None, None
+
+    penalties = _as_dict(score_dict.get("penalties"))
+    ph = _shootout_int(penalties.get("home"))
+    pa = _shootout_int(penalties.get("away"))
+    out_penalties = (ph, pa) if ph is not None and pa is not None else (None, None)
+
+    # Branche 1 : soustraction fullTime - penalties si cohérente.
+    full_time = _as_dict(score_dict.get("fullTime"))
+    fh = _shootout_int(full_time.get("home"))
+    fa = _shootout_int(full_time.get("away"))
+    if ph is not None and pa is not None and fh is not None and fa is not None:
+        adj_h = fh - ph
+        adj_a = fa - pa
+        if adj_h >= 0 and adj_a >= 0:
+            return adj_h, adj_a, ph, pa
+
+    # Branche 2 : regularTime + extraTime (extraTime absent/malformé = 0).
+    regular_time = _as_dict(score_dict.get("regularTime"))
+    rh = _shootout_int(regular_time.get("home"))
+    ra = _shootout_int(regular_time.get("away"))
+    if rh is not None and ra is not None:
+        extra_time = _as_dict(score_dict.get("extraTime"))
+        eh = _shootout_int(extra_time.get("home"))
+        ea = _shootout_int(extra_time.get("away"))
+        if eh is None:
+            eh = 0
+        if ea is None:
+            ea = 0
+        return rh + eh, ra + ea, out_penalties[0], out_penalties[1]
+
+    # Branche 3 : aucune source fiable, jamais de repli sur fullTime.
+    return None, None, out_penalties[0], out_penalties[1]
+
+
 def _utc_date_to_timestamp(utc_date: Any) -> int | None:
     if not isinstance(utc_date, str) or not utc_date:
         return None
@@ -475,7 +547,9 @@ class FootballDataProvider:
         away_team = _as_dict(item.get("awayTeam"))
         competition = _as_dict(item.get("competition"))
         score = _as_dict(item.get("score"))
-        full_time = _as_dict(score.get("fullTime"))
+        home_score, away_score, home_penalties, away_penalties = (
+            split_shootout_score(score)
+        )
         status = item.get("status") or "SCHEDULED"
         raw_id = item.get("id")
         return ProviderMatch(
@@ -490,8 +564,10 @@ class FootballDataProvider:
             away_name=away_team.get("name"),
             away_tla=away_team.get("tla"),
             away_logo=_safe_logo_url(away_team.get("crest")),
-            home_score=full_time.get("home"),
-            away_score=full_time.get("away"),
+            home_score=home_score,
+            away_score=away_score,
+            home_penalties=home_penalties,
+            away_penalties=away_penalties,
             minute=item.get("minute"),
             competition_logo=_safe_logo_url(competition.get("emblem")),
             home_team_id=_team_id(home_team),

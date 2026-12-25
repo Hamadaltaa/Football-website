@@ -69,6 +69,7 @@ const I18N = {
     "status.ft": "Terminé", "status.scheduled": "À venir", "status.postponed": "Reporté",
     "status.cancelled": "Annulé", "status.abandoned": "Abandonné",
     "status.suspended": "Suspendu", "status.interrupted": "Interrompu",
+    "score.pens": "t.a.b.",
     "fixtures.loading": "Chargement des rencontres…",
     "fixtures.empty": "Aucune rencontre à afficher.",
     "fixtures.error": "Impossible de charger les rencontres.",
@@ -162,6 +163,7 @@ const I18N = {
     "status.postponed": "Postponed", "status.cancelled": "Cancelled",
     "status.abandoned": "Abandoned", "status.suspended": "Suspended",
     "status.interrupted": "Interrupted",
+    "score.pens": "pens",
     "fixtures.loading": "Loading fixtures…",
     "fixtures.empty": "No fixtures to display.",
     "fixtures.error": "Could not load fixtures.",
@@ -253,6 +255,7 @@ const I18N = {
     "status.ft": "انتهت", "status.scheduled": "قادمة", "status.postponed": "مؤجلة",
     "status.cancelled": "ملغاة", "status.abandoned": "متوقفة",
     "status.suspended": "معلقة", "status.interrupted": "متوقفة مؤقتاً",
+    "score.pens": "ركلات الترجيح",
     "fixtures.loading": "جارٍ تحميل المباريات…",
     "fixtures.empty": "لا توجد مباريات لعرضها.",
     "fixtures.error": "تعذّر تحميل المباريات.",
@@ -1126,6 +1129,12 @@ function adaptScores(payload) {
     const awayScore = toNumber(row.away_score);
     const hasScore = homeScore !== null && awayScore !== null;
 
+    // Séance de tirs au but : conservée seulement si LES DEUX valeurs sont
+    // non-null (null côté API quand il n'y a pas de séance de tirs au but).
+    const homePenalties = toNumber(row.home_penalties);
+    const awayPenalties = toNumber(row.away_penalties);
+    const hasPenalties = homePenalties !== null && awayPenalties !== null;
+
     // [G] Heure du match convertie en Casablanca.
     let kickoffTime = "";
     if (row.match_time) {
@@ -1160,6 +1169,7 @@ function adaptScores(payload) {
         logo: row.away_logo ?? null,
       },
       score: hasScore ? { home: homeScore, away: awayScore } : null,
+      penalties: hasPenalties ? { home: homePenalties, away: awayPenalties } : null,
     });
   }
 
@@ -1885,7 +1895,15 @@ function scoreMarkup(match) {
   const isLive = match.status === "live" || match.status === "ht";
   const isFt = match.status === "ft";
   const value = `${match.score.home} - ${match.score.away}`;
-  return `<span class="${isLive ? "is-live" : isFt ? "is-ft" : ""}">${esc(value)}</span>`;
+  // Séance de tirs au but : mention SOUS le score, dans le MÊME <span> que le
+  // score (.match-row__score est un conteneur flex ; un <br> enfant direct du
+  // div flex ne ferait pas retour à la ligne). Chiffres dans un isolat LTR :
+  // en arabe (page RTL), l'ordre domicile - extérieur reste identique au score
+  // principal.
+  const pens = match.penalties
+    ? `<br><small>${esc(t("score.pens"))} <bdi dir="ltr">${esc(match.penalties.home)} - ${esc(match.penalties.away)}</bdi></small>`
+    : "";
+  return `<span class="${isLive ? "is-live" : isFt ? "is-ft" : ""}">${esc(value)}${pens}</span>`;
 }
 
 function matchRowMarkup(match) {
@@ -1995,7 +2013,11 @@ function renderRibbon() {
   list.innerHTML = live.map((m) => `
     <li class="score-pill">
       <span class="score-pill__team">${esc(m.home.short)}</span>
-      <span class="score-pill__score">${esc(m.score.home)} - ${esc(m.score.away)}</span>
+      <span class="score-pill__score">${esc(m.score.home)} - ${esc(m.score.away)}${
+        m.penalties
+          ? ` <small>${esc(t("score.pens"))} <bdi dir="ltr">${esc(m.penalties.home)} - ${esc(m.penalties.away)}</bdi></small>`
+          : ""
+      }</span>
       <span class="score-pill__team">${esc(m.away.short)}</span>
       <span class="score-pill__status">${
         m.minute != null

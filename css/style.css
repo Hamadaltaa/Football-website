@@ -2154,3 +2154,15 @@ html[dir="rtl"] .favorites-chip__label {
 .table .cell-team__inner .cell-team__name {
   min-width: 0;
 }
+
+/* Tirs au but : la mention passe à la ligne sous le score */
+.match-row__score small {
+  display: block;
+  font-size: 0.65rem;
+  line-height: 1.2;
+  white-space: normal;
+  text-align: center;
+}
+html[dir="rtl"] .match-row__score small {
+  direction: rtl;
+}

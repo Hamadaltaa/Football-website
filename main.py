@@ -59,7 +59,7 @@ from provider.base import (
     ProviderStandings,
     ProviderUnavailable,
 )
-from provider.football_data import FootballDataProvider
+from provider.football_data import FootballDataProvider, split_shootout_score
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(
@@ -1113,8 +1113,8 @@ def normalize_fixture(item: dict[str, Any], lang: str = "fr") -> dict[str, Any]:
     home_team = _as_dict(item.get("homeTeam"))
     away_team = _as_dict(item.get("awayTeam"))
     competition = item.get("competition") or {}
-    score = item.get("score") or {}
-    full_time = score.get("fullTime") or {}
+    score = item.get("score")
+    home_score, away_score, home_penalties, away_penalties = split_shootout_score(score)
     status = item.get("status") or "SCHEDULED"
     utc_date = item.get("utcDate")
     league_id = competition.get("id")
@@ -1137,8 +1137,10 @@ def normalize_fixture(item: dict[str, Any], lang: str = "fr") -> dict[str, Any]:
         "away_logo": _safe_logo_url(away_team.get("crest")),
         "home_team_id": _team_id(home_team),
         "away_team_id": _team_id(away_team),
-        "home_score": full_time.get("home"),
-        "away_score": full_time.get("away"),
+        "home_score": home_score,
+        "away_score": away_score,
+        "home_penalties": home_penalties,
+        "away_penalties": away_penalties,
         "status": status,
         "status_label": localized_status_label(status, lang),
         "status_long": None,
@@ -1204,6 +1206,8 @@ def _normalize_provider_match(match: ProviderMatch, lang: str = "fr") -> dict[st
         "away_team_id": match.away_team_id,
         "home_score": match.home_score,
         "away_score": match.away_score,
+        "home_penalties": match.home_penalties,
+        "away_penalties": match.away_penalties,
         "status": status,
         "status_label": localized_status_label(status, lang),
         "status_long": None,

@@ -115,6 +115,8 @@ class ProviderMatch:
     away_logo: str | None = None
     home_score: int | None = None
     away_score: int | None = None
+    home_penalties: int | None = None
+    away_penalties: int | None = None
     minute: int | None = None
     competition_logo: str | None = None
     home_team_id: int | None = None
