@@ -74,6 +74,10 @@ const I18N = {
     "fixtures.empty": "Aucune rencontre à afficher.",
     "fixtures.error": "Impossible de charger les rencontres.",
     "fixtures.retry": "Réessayer",
+    "fixtures.dayAria": "Choisir le jour",
+    "fixtures.yesterday": "Hier",
+    "fixtures.today": "Aujourd'hui",
+    "fixtures.tomorrow": "Demain",
     "standings.empty": "Classement indisponible.",
     "standings.season": "Saison",
     "freshness.updated": "Mis à jour {relative}",
@@ -168,6 +172,10 @@ const I18N = {
     "fixtures.empty": "No fixtures to display.",
     "fixtures.error": "Could not load fixtures.",
     "fixtures.retry": "Try again",
+    "fixtures.dayAria": "Choose a day",
+    "fixtures.yesterday": "Yesterday",
+    "fixtures.today": "Today",
+    "fixtures.tomorrow": "Tomorrow",
     "standings.empty": "Standings unavailable.",
     "standings.season": "Season",
     "freshness.updated": "Updated {relative}",
@@ -260,6 +268,10 @@ const I18N = {
     "fixtures.empty": "لا توجد مباريات لعرضها.",
     "fixtures.error": "تعذّر تحميل المباريات.",
     "fixtures.retry": "إعادة المحاولة",
+    "fixtures.dayAria": "اختيار اليوم",
+    "fixtures.yesterday": "أمس",
+    "fixtures.today": "اليوم",
+    "fixtures.tomorrow": "غدًا",
     "standings.empty": "الترتيب غير متاح.",
     "standings.season": "الموسم",
     "freshness.updated": "آخر تحديث {relative}",
@@ -378,6 +390,14 @@ const state = {
   favoritesMerging: false,
   /** Filtre « Mes favoris seulement » sur la liste des matchs. */
   favoritesOnly: false,
+  /** [Jour] Décalage calendaire sélectionné : -1 (hier), 0 (aujourd'hui),
+   *  1 (demain), par rapport à la date du jour à Casablanca. Non persisté :
+   *  un rechargement de page revient à « Aujourd'hui ». */
+  dayOffset: 0,
+  /** [Jour] Génération des requêtes fixtures : incrémentée à chaque
+   *  changement de jour ; complète langGeneration pour ignorer les réponses
+   *  obsolètes (jour ou langue changés pendant la requête). */
+  fixturesGeneration: 0,
 };
 
 const TOKEN_KEY = "pitchside.token";
@@ -456,6 +476,24 @@ function toCasablanca(iso) {
     date: `${get("year")}-${get("month")}-${get("day")}`,
     time: `${get("hour")}:${get("minute")}`,
   };
+}
+
+/** [Jour] Date calendaire YYYY-MM-DD à Casablanca, décalée de offsetDays jours
+ *  par rapport à la date du jour (Casablanca). Robuste face à UTC/DST : la
+ *  date de base vient de toCasablanca (Intl, donc fuseau géré) et le décalage
+ *  s'applique sur une date locale à MIDI — ajouter ou retirer des jours à
+ *  midi ne traverse jamais minuit, aucun décalage de fuseau n'est possible.
+ *  Renvoie null si la date de base est inexploitable (défensif). */
+function casablancaDate(offsetDays = 0) {
+  const base = toCasablanca(Date.now())?.date; // YYYY-MM-DD à Casablanca
+  if (!base) return null;
+  const date = new Date(`${base}T12:00:00`); // midi local, jamais minuit
+  if (Number.isNaN(date.getTime())) return null;
+  date.setDate(date.getDate() + offsetDays);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 function rowToDate(row) {
@@ -1996,6 +2034,14 @@ function renderRibbon() {
   const list = $("#scores-ribbon-list");
   if (!ribbon || !list) return;
 
+  // [Jour] Hors « Aujourd'hui » (hier/demain) : le bandeau LIVE reste masqué,
+  // liste vidée — sans attendre aucune réponse réseau.
+  if (state.dayOffset !== 0) {
+    list.innerHTML = "";
+    ribbon.hidden = true;
+    return;
+  }
+
   // [A] Uniquement les matchs réellement en cours, et jamais de données
   // figées après un échec API (state.fixturesError).
   const live = state.fixturesError
@@ -2366,15 +2412,28 @@ function showSkeletons() {
 async function refreshFixtures({ silent = false } = {}) {
   const root = $("#fixtures");
   if (!root) return { ok: false };
-  const generation = state.langGeneration;
+  const langGeneration = state.langGeneration;
+  const fixturesGeneration = state.fixturesGeneration;
   if (!silent && !state.loaded.fixtures) {
     root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.loading"))}</p>`;
   }
   try {
-    const { data, meta } = await apiGetWithMeta(
-      API_CONFIG.endpoints.fixtures.replace("{lang}", encodeURIComponent(state.lang)),
+    // [Jour] « Aujourd'hui » : format inchangé (?lang=...). Sinon, une seule
+    // date calendaire (Casablanca) pour from et to (from=to). Si le calcul de
+    // date échoue (défensif), on reste sur le format actuel (défaut serveur :
+    // aujourd'hui) plutôt que de faire échouer la requête.
+    const baseUrl = API_CONFIG.endpoints.fixtures.replace(
+      "{lang}", encodeURIComponent(state.lang),
     );
-    if (generation !== state.langGeneration) return { ok: false, obsolete: true }; // réponse obsolète
+    const day = state.dayOffset !== 0 ? casablancaDate(state.dayOffset) : null;
+    const url = day ? `${baseUrl}&from=${day}&to=${day}` : baseUrl;
+    const { data, meta } = await apiGetWithMeta(url);
+    // Réponse obsolète : le jour ou la langue a changé pendant la requête →
+    // ni données, ni erreur, ni rendu, ni métadonnées, ni POLL.
+    if (langGeneration !== state.langGeneration
+        || fixturesGeneration !== state.fixturesGeneration) {
+      return { ok: false, obsolete: true };
+    }
     state.data.fixtures = adaptScores(data);
     state.fixturesError = false;
     state.fixturesMeta = meta;
@@ -2389,7 +2448,12 @@ async function refreshFixtures({ silent = false } = {}) {
     updateFreshnessDisplay();
     return { ok: true, meta };
   } catch (error) {
-    if (generation !== state.langGeneration) return { ok: false, obsolete: true };
+    // Réponse obsolète (jour ou langue changés pendant la requête) : aucune
+    // erreur n'est affichée ni enregistrée.
+    if (langGeneration !== state.langGeneration
+        || fixturesGeneration !== state.fixturesGeneration) {
+      return { ok: false, obsolete: true };
+    }
     state.fixturesError = true;
     state.fixturesErrorKey = apiErrorKey(error);
     renderFixtures();
@@ -2511,6 +2575,11 @@ const POLL = {
  *  de timer (la reprise visible décidera). */
 function armPollTimer(type, delayMs) {
   if (refreshPaused) return; // [Ticket 2] pause : aucun réarmement automatique
+  // [Jour] L'actualisation automatique des scores n'existe que sur
+  // « Aujourd'hui » (quota API) : aucun timer fixtures n'est armé sur
+  // hier/demain, quel que soit l'appelant (schedulePolling, resumePolling,
+  // handlePollOutcome, ...).
+  if (type === "fixtures" && state.dayOffset !== 0) return;
   const p = POLL[type];
   clearTimeout(p.timer);
   p.timer = null;
@@ -2526,6 +2595,9 @@ function armPollTimer(type, delayMs) {
 
 function runPollTick(type) {
   if (refreshPaused) return; // [Ticket 2] pause : aucune requête automatique
+  // [Jour] Garde défensive : aucun tick automatique fixtures sur
+  // hier/demain (le timer a déjà été neutralisé au changement de jour).
+  if (type === "fixtures" && state.dayOffset !== 0) return;
   requestRefresh(type, { silent: true });
 }
 
@@ -2721,7 +2793,10 @@ function setRefreshPaused(paused) {
   updateRefreshToggleUI();
   updateFreshnessDisplay(); // mention + annonce reflètent l'état de pause
   if (!paused && !document.hidden) {
-    requestRefresh("fixtures", { silent: true });
+    // [Jour] La reprise ne relance les fixtures que si « Aujourd'hui » est
+    // sélectionné (garde « actualisation automatique des scores seulement
+    // aujourd'hui ») ; le reste de la reprise est inchangé.
+    if (state.dayOffset === 0) requestRefresh("fixtures", { silent: true });
     requestRefresh("news", { silent: true });
     // [Ticket 2] Cartes classement « à relancer » encore visibles : relancées
     // avec un étalement ~300 ms (quota) via le chemin gardé existant
@@ -2923,6 +2998,70 @@ function startFreshnessTicker() {
 }
 
 /* --------------------------------------------------------------------------
+   11quater. Sélecteur de jour (Hier / Aujourd'hui / Demain)
+
+   L'actualisation automatique des scores (polling fixtures) n'existe que sur
+   « Aujourd'hui » afin de préserver le quota API : sur hier/demain, aucun
+   timer fixtures n'est armé ni déclenché (gardes de armPollTimer,
+   runPollTick, schedulePolling, resumePolling, handlePollOutcome et de la
+   reprise après pause). Les chargements manuels (clic jour, retry,
+   changement de langue) restent autorisés quel que soit le jour sélectionné.
+   Le sélecteur est purement client : aucune date n'est persistée ; un
+   rechargement de la page revient à « Aujourd'hui ».
+   -------------------------------------------------------------------------- */
+
+/** [Jour] Synchronise aria-pressed de TOUS les boutons [data-action="day"]
+ *  avec state.dayOffset (comparaison numérique : -1, 0, 1). */
+function syncDaySwitchUI() {
+  document.querySelectorAll('[data-action="day"]').forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(Number(btn.dataset.day) === state.dayOffset));
+  });
+}
+
+/** [Jour] Masque immédiatement le bandeau LIVE (liste vidée), sans aucune
+ *  requête réseau. */
+function hideLiveRibbon() {
+  const ribbon = $("#scores-ribbon");
+  const list = $("#scores-ribbon-list");
+  if (list) list.innerHTML = "";
+  if (ribbon) ribbon.hidden = true;
+}
+
+/** [Jour] Clic sur un bouton du sélecteur : valide la valeur puis met à jour
+ *  state.dayOffset, synchronise aria-pressed, masque le bandeau LIVE si le
+ *  jour n'est pas « aujourd'hui » (sans attendre le réseau), neutralise le
+ *  timer fixtures en cours (l'auto ne tourne que sur « Aujourd'hui »),
+ *  affiche le chargement puis relance le chargement des rencontres — même
+ *  si elles étaient déjà chargées. Les réponses obsolètes (jour ou langue
+ *  changés pendant la requête) sont ignorées via fixturesGeneration ; en cas
+ *  de clics rapides, requestRefresh coalesce et le dernier jour sélectionné
+ *  s'applique quand même. */
+function handleDaySelect(btn) {
+  const raw = Number(btn.dataset.day);
+  if (![-1, 0, 1].includes(raw)) return; // valeur hors contrat : aucune action
+  state.dayOffset = raw;
+  state.fixturesGeneration += 1; // invalide les réponses fixtures en cours
+  syncDaySwitchUI();
+
+  // Bandeau LIVE : masqué sans attendre la réponse dès que ce n'est pas
+  // « Aujourd'hui » (renderRibbon le garde aussi masqué par la suite).
+  if (raw !== 0) hideLiveRibbon();
+
+  // [Quota] Neutralise le timer fixtures en cours : l'actualisation
+  // automatique des scores n'existe que sur « Aujourd'hui ».
+  clearTimeout(POLL.fixtures.timer);
+  POLL.fixtures.timer = null;
+
+  // État de chargement immédiat, puis rechargement du jour sélectionné
+  // (même si state.loaded.fixtures était vrai).
+  const root = $("#fixtures");
+  if (root) {
+    root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.loading"))}</p>`;
+  }
+  requestRefresh("fixtures");
+}
+
+/* --------------------------------------------------------------------------
    12. Internationalisation
    -------------------------------------------------------------------------- */
 
@@ -2994,6 +3133,9 @@ function bindEvents() {
   }
 
   document.addEventListener("click", (event) => {
+    // [Jour] Sélecteur Hier / Aujourd'hui / Demain (data-action="day").
+    const dayBtn = event.target.closest('[data-action="day"]');
+    if (dayBtn) handleDaySelect(dayBtn);
     if (event.target.closest('[data-action="retry-fixtures"]')) {
       state.loaded.fixtures = false;
       requestRefresh("fixtures");
@@ -3189,6 +3331,7 @@ async function init() {
   const select = $("#lang-select");
   if (select) select.value = state.lang;
   applyStaticI18n();
+  syncDaySwitchUI(); // [Jour] aria-pressed aligné sur state.dayOffset (défaut : aujourd'hui)
 
   bindEvents();
   ensureFreshnessNodes(); // mentions de fraîcheur + région d'annonce (une seule fois)

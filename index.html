@@ -128,6 +128,11 @@
           </svg>Mettre en pause l'actualisation
         </button>
       </div>
+      <div class="day-switch" role="group" aria-label="Choisir le jour" data-i18n-aria="fixtures.dayAria">
+  <button type="button" class="chip-toggle" data-action="day" data-day="-1" aria-pressed="false" data-i18n="fixtures.yesterday">Hier</button>
+  <button type="button" class="chip-toggle" data-action="day" data-day="0" aria-pressed="true" data-i18n="fixtures.today">Aujourd'hui</button>
+  <button type="button" class="chip-toggle" data-action="day" data-day="1" aria-pressed="false" data-i18n="fixtures.tomorrow">Demain</button>
+</div>
       <div class="fixtures-card" id="fixtures" aria-live="polite"></div>
     </section>
 

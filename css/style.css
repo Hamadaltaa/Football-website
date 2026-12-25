@@ -2166,3 +2166,10 @@ html[dir="rtl"] .favorites-chip__label {
 html[dir="rtl"] .match-row__score small {
   direction: rtl;
 }
+
+.day-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
