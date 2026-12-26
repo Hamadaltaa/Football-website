@@ -81,6 +81,9 @@ const I18N = {
     "fixtures.compLabel": "Compétition",
     "fixtures.compAll": "Toutes les compétitions",
     "fixtures.compEmpty": "Aucune rencontre pour cette compétition.",
+    "fixtures.dayEmpty": "Aucune rencontre ce jour-là.",
+    "fixtures.viewStandings": "Voir le classement",
+    "fixtures.regionAria": "Rencontres par jour",
     "fixtures.addCalendar": "Ajouter {home} - {away} au calendrier",
     "standings.empty": "Classement indisponible.",
     "standings.season": "Saison",
@@ -183,6 +186,9 @@ const I18N = {
     "fixtures.compLabel": "Competition",
     "fixtures.compAll": "All competitions",
     "fixtures.compEmpty": "No fixtures for this competition.",
+    "fixtures.dayEmpty": "No matches on this day.",
+    "fixtures.viewStandings": "View table",
+    "fixtures.regionAria": "Fixtures by day",
     "fixtures.addCalendar": "Add {home} - {away} to calendar",
     "standings.empty": "Standings unavailable.",
     "standings.season": "Season",
@@ -283,6 +289,9 @@ const I18N = {
     "fixtures.compLabel": "المسابقة",
     "fixtures.compAll": "كل المسابقات",
     "fixtures.compEmpty": "لا توجد مباريات لهذه المسابقة.",
+    "fixtures.dayEmpty": "لا توجد مباريات في هذا اليوم.",
+    "fixtures.viewStandings": "عرض الترتيب",
+    "fixtures.regionAria": "المباريات حسب اليوم",
     "fixtures.addCalendar": "إضافة {home} - {away} إلى التقويم",
     "standings.empty": "الترتيب غير متاح.",
     "standings.season": "الموسم",
@@ -406,12 +415,12 @@ const state = {
    *  ("" = toutes les compétitions). Non persisté. */
   compFilter: "",
   /** [Jour] Décalage calendaire sélectionné : -1 (hier), 0 (aujourd'hui),
-   *  1 (demain), par rapport à la date du jour à Casablanca. Non persisté :
-   *  un rechargement de page revient à « Aujourd'hui ». */
+   *  1 (demain), par rapport à la date du jour à Casablanca. Seul ce jour est
+   *  rendu dans #fixtures ; il pilote aussi le bandeau LIVE (visible
+   *  uniquement à 0). Non persisté. */
   dayOffset: 0,
-  /** [Jour] Génération des requêtes fixtures : incrémentée à chaque
-   *  changement de jour ; complète langGeneration pour ignorer les réponses
-   *  obsolètes (jour ou langue changés pendant la requête). */
+  /** [Jour] Génération des requêtes fixtures : complète langGeneration pour
+   *  ignorer les réponses obsolètes (langue changée pendant la requête). */
   fixturesGeneration: 0,
 };
 
@@ -2282,6 +2291,42 @@ function populateCompFilter() {
   state.compFilter = kept;
 }
 
+/** Nom de compétition affiché : nom local connu du code, sinon le
+ *  nom fourni par l'API (chaîne ou objet localisé), sinon le code, sinon un
+ *  libellé de repli. */
+function competitionDisplayName(code, competition) {
+  if (code && LEAGUE_NAMES[code]) return loc(LEAGUE_NAMES[code]);
+  const name = loc(competition);
+  if (name) return name;
+  if (code) return code;
+  return t("fixtures.compLabel");
+}
+
+/** Regroupe les matchs d'un jour par compétition : ordre stable =
+ *  ordre de première apparition. Clé = code de compétition, sinon le nom. */
+function groupMatchesByCompetition(matches) {
+  const groups = new Map();
+  for (const match of matches) {
+    const code = typeof match.competitionCode === "string"
+      && match.competitionCode !== ""
+      ? match.competitionCode
+      : "";
+    const name = competitionDisplayName(code, match.competition);
+    const key = code || `name:${name}`;
+    if (!groups.has(key)) groups.set(key, { code, name, matches: [] });
+    groups.get(key).matches.push(match);
+  }
+  return [...groups.values()];
+}
+
+/** Lien « Voir le classement » vers #standings-<code>, rendu
+ *  UNIQUEMENT si la section de classement correspondante existe dans le DOM. */
+function standingsLinkMarkup(code) {
+  if (!code || !document.getElementById(`standings-${code}`)) return "";
+  const href = `#standings-${code}`;
+  return `<a class="fixtures-card__comp-link" href="${esc(href)}">${esc(t("fixtures.viewStandings"))}</a>`;
+}
+
 function renderFixtures() {
   const root = $("#fixtures");
   if (!root) return;
@@ -2297,44 +2342,57 @@ function renderFixtures() {
     filterBtn.setAttribute("aria-pressed", state.favoritesOnly ? "true" : "false");
   }
 
+  // État d'erreur global : message seul (pas de rendu du jour).
+  if (state.fixturesError && !(state.data.fixtures ?? []).length) {
+    root.innerHTML = fixturesErrorMarkup();
+    return;
+  }
+
+  // [Jour unique] Seul le jour casablancaDate(state.dayOffset) est rendu
+  // (hier, aujourd'hui ou demain). Les matchs d'un autre jour sont ignorés.
+  // Repli défensif : si casablancaDate échoue, les jours renvoyés par l'API
+  // sont affichés tels quels.
   const days = state.data.fixtures ?? [];
-  const errorNotice = state.fixturesError ? fixturesErrorMarkup() : "";
-  if (!days.length) {
-    root.innerHTML = state.fixturesError
-      ? errorNotice
-      : `<p class="fixtures-card__state">${esc(t("fixtures.empty"))}</p>`;
-    return;
-  }
+  const selectedDate = casablancaDate(state.dayOffset);
+  const matchesByDate = new Map(days.map((day) => [day.date, day.matches]));
 
-  // Filtres : compétition (ET logique avec « Mes favoris seulement »). Les
-  // jours sans aucun match après filtrage disparaissent. Le bandeau LIVE
-  // (renderRibbon) n'est pas filtré.
+  // Filtres : compétition (ET logique avec « Mes favoris seulement »). Le jour
+  // sans match après filtrage affiche le message fixtures.dayEmpty.
   const compFilter = state.compFilter;
-  const shown = days
-    .map((day) => ({
-      ...day,
-      matches: day.matches.filter((match) => {
-        if (state.favoritesOnly && !matchIsFavorite(match)) return false;
-        if (compFilter && match.competitionCode !== compFilter) return false;
-        return true;
-      }),
-    }))
-    .filter((day) => day.matches.length > 0);
+  const errorNotice = state.fixturesError ? fixturesErrorMarkup() : "";
 
-  if (!shown.length) {
-    // Jours présents mais aucun match après filtrage : message spécifique au
-    // filtre compétition ; sinon comportement « favoris » existant.
-    const stateKey = compFilter ? "fixtures.compEmpty" : "favorites.noneMatch";
-    root.innerHTML = errorNotice
-      + `<p class="fixtures-card__state">${esc(t(stateKey))}</p>`;
-    return;
-  }
+  const daySection = (date) => {
+    const matches = (matchesByDate.get(date) ?? []).filter((match) => {
+      if (state.favoritesOnly && !matchIsFavorite(match)) return false;
+      if (compFilter && match.competitionCode !== compFilter) return false;
+      return true;
+    });
+    const title = `<h3 class="fixtures-card__day-title">${esc(fmtDay(date))}</h3>`;
+    if (!matches.length) {
+      return `
+    <section class="fixtures-card__day" data-date="${esc(date)}">
+      ${title}
+      <p class="fixtures-card__state">${esc(t("fixtures.dayEmpty"))}</p>
+    </section>`;
+    }
+    const groups = groupMatchesByCompetition(matches).map((group) => `
+      <div class="fixtures-card__comp-head">
+        <h4 class="fixtures-card__comp">${esc(group.name)}</h4>
+        ${standingsLinkMarkup(group.code)}
+      </div>
+      ${group.matches.map(matchRowMarkup).join("")}`).join("");
+    return `
+    <section class="fixtures-card__day" data-date="${esc(date)}">
+      ${title}
+      ${groups}
+    </section>`;
+  };
 
-  root.innerHTML = errorNotice + shown.map((day) => `
-    <section class="fixtures-card__day">
-      <h3 class="fixtures-card__day-title">${esc(day.label ?? fmtDay(day.date))}</h3>
-      ${day.matches.map(matchRowMarkup).join("")}
-    </section>`).join("");
+  const markup = selectedDate !== null
+    ? daySection(selectedDate)
+    : days.map((day) => daySection(day.date)).join("");
+
+  root.innerHTML = errorNotice + markup;
   // [T-logos-2a] Injecte les logos après le innerHTML (jamais dans la chaîne).
   hydrateLogos(root);
 }
@@ -2344,8 +2402,8 @@ function renderRibbon() {
   const list = $("#scores-ribbon-list");
   if (!ribbon || !list) return;
 
-  // [Jour] Hors « Aujourd'hui » (hier/demain) : le bandeau LIVE reste masqué,
-  // liste vidée — sans attendre aucune réponse réseau.
+  // [Jour] Le bandeau LIVE n'est affiché QUE pour « Aujourd'hui »
+  // (state.dayOffset === 0) ; pour hier/demain il est vidé et masqué.
   if (state.dayOffset !== 0) {
     list.innerHTML = "";
     ribbon.hidden = true;
@@ -2727,22 +2785,27 @@ async function refreshFixtures({ silent = false } = {}) {
   if (!root) return { ok: false };
   const langGeneration = state.langGeneration;
   const fixturesGeneration = state.fixturesGeneration;
+  // Le markup de chargement n'est affiché QUE tant que les fixtures n'ont
+  // jamais été rendues : après le premier rendu, un rechargement non
+  // silencieux (ex. retry) ne vide pas #fixtures.
   if (!silent && !state.loaded.fixtures) {
     root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.loading"))}</p>`;
   }
   try {
-    // [Jour] « Aujourd'hui » : format inchangé (?lang=...). Sinon, une seule
-    // date calendaire (Casablanca) pour from et to (from=to). Si le calcul de
-    // date échoue (défensif), on reste sur le format actuel (défaut serveur :
-    // aujourd'hui) plutôt que de faire échouer la requête.
+    // UNE SEULE requête fixtures par rafraîchissement : fenêtre fixe
+    // casablancaDate(-1) → casablancaDate(1) (hier, aujourd'hui, demain),
+    // quel que soit le jour affiché — le changement de jour est purement
+    // client. Repli défensif : si le calcul de date échoue, requête lang
+    // seule (défaut serveur).
     const baseUrl = API_CONFIG.endpoints.fixtures.replace(
       "{lang}", encodeURIComponent(state.lang),
     );
-    const day = state.dayOffset !== 0 ? casablancaDate(state.dayOffset) : null;
-    const url = day ? `${baseUrl}&from=${day}&to=${day}` : baseUrl;
+    const from = casablancaDate(-1);
+    const to = casablancaDate(1);
+    const url = from && to ? `${baseUrl}&from=${from}&to=${to}` : baseUrl;
     const { data, meta } = await apiGetWithMeta(url);
-    // Réponse obsolète : le jour ou la langue a changé pendant la requête →
-    // ni données, ni erreur, ni rendu, ni métadonnées, ni POLL.
+    // Réponse obsolète : la langue (ou la génération) a changé pendant la
+    // requête → ni données, ni erreur, ni rendu, ni métadonnées, ni POLL.
     if (langGeneration !== state.langGeneration
         || fixturesGeneration !== state.fixturesGeneration) {
       return { ok: false, obsolete: true };
@@ -2761,8 +2824,8 @@ async function refreshFixtures({ silent = false } = {}) {
     updateFreshnessDisplay();
     return { ok: true, meta };
   } catch (error) {
-    // Réponse obsolète (jour ou langue changés pendant la requête) : aucune
-    // erreur n'est affichée ni enregistrée.
+    // Réponse obsolète (langue changée pendant la requête) : aucune erreur
+    // n'est affichée ni enregistrée.
     if (langGeneration !== state.langGeneration
         || fixturesGeneration !== state.fixturesGeneration) {
       return { ok: false, obsolete: true };
@@ -2888,11 +2951,6 @@ const POLL = {
  *  de timer (la reprise visible décidera). */
 function armPollTimer(type, delayMs) {
   if (refreshPaused) return; // [Ticket 2] pause : aucun réarmement automatique
-  // [Jour] L'actualisation automatique des scores n'existe que sur
-  // « Aujourd'hui » (quota API) : aucun timer fixtures n'est armé sur
-  // hier/demain, quel que soit l'appelant (schedulePolling, resumePolling,
-  // handlePollOutcome, ...).
-  if (type === "fixtures" && state.dayOffset !== 0) return;
   const p = POLL[type];
   clearTimeout(p.timer);
   p.timer = null;
@@ -2908,9 +2966,6 @@ function armPollTimer(type, delayMs) {
 
 function runPollTick(type) {
   if (refreshPaused) return; // [Ticket 2] pause : aucune requête automatique
-  // [Jour] Garde défensive : aucun tick automatique fixtures sur
-  // hier/demain (le timer a déjà été neutralisé au changement de jour).
-  if (type === "fixtures" && state.dayOffset !== 0) return;
   requestRefresh(type, { silent: true });
 }
 
@@ -3106,10 +3161,7 @@ function setRefreshPaused(paused) {
   updateRefreshToggleUI();
   updateFreshnessDisplay(); // mention + annonce reflètent l'état de pause
   if (!paused && !document.hidden) {
-    // [Jour] La reprise ne relance les fixtures que si « Aujourd'hui » est
-    // sélectionné (garde « actualisation automatique des scores seulement
-    // aujourd'hui ») ; le reste de la reprise est inchangé.
-    if (state.dayOffset === 0) requestRefresh("fixtures", { silent: true });
+    requestRefresh("fixtures", { silent: true });
     requestRefresh("news", { silent: true });
     // [Ticket 2] Cartes classement « à relancer » encore visibles : relancées
     // avec un étalement ~300 ms (quota) via le chemin gardé existant
@@ -3313,14 +3365,15 @@ function startFreshnessTicker() {
 /* --------------------------------------------------------------------------
    11quater. Sélecteur de jour (Hier / Aujourd'hui / Demain)
 
-   L'actualisation automatique des scores (polling fixtures) n'existe que sur
-   « Aujourd'hui » afin de préserver le quota API : sur hier/demain, aucun
-   timer fixtures n'est armé ni déclenché (gardes de armPollTimer,
-   runPollTick, schedulePolling, resumePolling, handlePollOutcome et de la
-   reprise après pause). Les chargements manuels (clic jour, retry,
-   changement de langue) restent autorisés quel que soit le jour sélectionné.
-   Le sélecteur est purement client : aucune date n'est persistée ; un
-   rechargement de la page revient à « Aujourd'hui ».
+   Purement client quand les données sont déjà chargées : #fixtures ne rend
+   que le jour choisi (state.dayOffset : -1, 0 ou 1) ; un clic met à jour
+   l'état, synchronise aria-pressed puis re-rend renderFixtures() et
+   renderRibbon() — changement immédiat du jour affiché et du bandeau LIVE.
+   Aucune requête réseau si state.loaded.fixtures / state.data.fixtures sont
+   présents ; par sécurité, requestRefresh("fixtures") n'est appelé que si
+   les données ne sont pas encore chargées. Aucun changement de timer ni de
+   fixturesGeneration. Aucune date n'est persistée ; un rechargement de la
+   page revient à « Aujourd'hui ».
    -------------------------------------------------------------------------- */
 
 /** [Jour] Synchronise aria-pressed de TOUS les boutons [data-action="day"]
@@ -3331,47 +3384,20 @@ function syncDaySwitchUI() {
   });
 }
 
-/** [Jour] Masque immédiatement le bandeau LIVE (liste vidée), sans aucune
- *  requête réseau. */
-function hideLiveRibbon() {
-  const ribbon = $("#scores-ribbon");
-  const list = $("#scores-ribbon-list");
-  if (list) list.innerHTML = "";
-  if (ribbon) ribbon.hidden = true;
-}
-
-/** [Jour] Clic sur un bouton du sélecteur : valide la valeur puis met à jour
- *  state.dayOffset, synchronise aria-pressed, masque le bandeau LIVE si le
- *  jour n'est pas « aujourd'hui » (sans attendre le réseau), neutralise le
- *  timer fixtures en cours (l'auto ne tourne que sur « Aujourd'hui »),
- *  affiche le chargement puis relance le chargement des rencontres — même
- *  si elles étaient déjà chargées. Les réponses obsolètes (jour ou langue
- *  changés pendant la requête) sont ignorées via fixturesGeneration ; en cas
- *  de clics rapides, requestRefresh coalesce et le dernier jour sélectionné
- *  s'applique quand même. */
+/** [Jour] Clic sur un bouton du sélecteur : valide la valeur, met à jour
+ *  state.dayOffset, synchronise aria-pressed puis re-rend la liste (jour
+ *  affiché) et le bandeau LIVE. Aucune requête réseau si les fixtures sont
+ *  déjà chargées ; sinon requestRefresh("fixtures") par sécurité. */
 function handleDaySelect(btn) {
   const raw = Number(btn.dataset.day);
   if (![-1, 0, 1].includes(raw)) return; // valeur hors contrat : aucune action
   state.dayOffset = raw;
-  state.fixturesGeneration += 1; // invalide les réponses fixtures en cours
   syncDaySwitchUI();
-
-  // Bandeau LIVE : masqué sans attendre la réponse dès que ce n'est pas
-  // « Aujourd'hui » (renderRibbon le garde aussi masqué par la suite).
-  if (raw !== 0) hideLiveRibbon();
-
-  // [Quota] Neutralise le timer fixtures en cours : l'actualisation
-  // automatique des scores n'existe que sur « Aujourd'hui ».
-  clearTimeout(POLL.fixtures.timer);
-  POLL.fixtures.timer = null;
-
-  // État de chargement immédiat, puis rechargement du jour sélectionné
-  // (même si state.loaded.fixtures était vrai).
-  const root = $("#fixtures");
-  if (root) {
-    root.innerHTML = `<p class="fixtures-card__state">${esc(t("fixtures.loading"))}</p>`;
+  renderFixtures();
+  renderRibbon();
+  if (!state.loaded.fixtures && !(state.data.fixtures ?? []).length) {
+    requestRefresh("fixtures");
   }
-  requestRefresh("fixtures");
 }
 
 /* --------------------------------------------------------------------------

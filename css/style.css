@@ -2170,9 +2170,16 @@ html[dir="rtl"] .match-row__score small {
 
 .day-switch {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  justify-content: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.day-switch .chip-toggle {
+  flex: 0 1 140px;
+  min-width: 0;
+  padding-inline: 8px;
 }
 
 .comp-filter {
@@ -2225,3 +2232,6 @@ html[dir="rtl"] .match-row__score small {
 .team-link:hover .match-row__team-name,.team-link:hover{text-decoration:underline}
 .match-row__center{display:flex;flex-direction:column;align-items:center;gap:2px}
 .match-row__clock{font-size:.7rem;font-weight:600;line-height:1.2;white-space:nowrap;text-align:center}
+
+.fixtures-card__comp{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;padding:.5rem 1rem;font-size:.85rem}
+.fixtures-card__comp a{display:inline-flex;align-items:center;min-height:24px;color:inherit}
