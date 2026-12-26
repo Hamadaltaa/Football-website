@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pitchside — Fiche du club</title>
+  <meta name="description" content="Fiche du club : effectif et prochains matchs.">
+
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="a11y.skip">Aller au contenu</a>
+
+  <header class="site-header">
+    <!-- Bandeau de marque (mêmes conventions que index.html, sans authentification) -->
+    <div class="brand-band">
+      <div class="container brand-band__inner">
+        <a class="brand" href="./index.html" aria-label="Pitchside">
+          <svg class="brand__logo" viewBox="0 0 32 36" width="30" height="34" aria-hidden="true" focusable="false">
+            <path d="M16 1 30 7v12c0 8-6 13.6-14 16C8 32.6 2 27 2 19V7L16 1Z"
+                  fill="none" stroke="currentColor" stroke-width="2.4"/>
+            <path d="M9 23.5 16 11l7 12.5" fill="none" stroke="currentColor"
+                  stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="brand__wordmark">PITCHSIDE</span>
+          <span class="brand__tag" data-i18n="brand.tag">FOOTBALL</span>
+        </a>
+
+        <div class="brand-band__actions">
+          <div class="lang-switch">
+            <svg class="lang-switch__icon" viewBox="0 0 24 24" width="16" height="16"
+                 aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M3.5 9h17M3.5 15h17M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9Z"
+                    fill="none" stroke="currentColor" stroke-width="1.4"/>
+            </svg>
+            <label class="visually-hidden" for="lang-select" data-i18n="actions.langLabel">Langue</label>
+            <select id="lang-select" class="lang-switch__select">
+              <option value="fr" lang="fr">Français</option>
+              <option value="en" lang="en">English</option>
+              <option value="ar" lang="ar">العربية</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation principale : retour à l'accueil -->
+    <nav class="main-nav" aria-label="Navigation principale" data-i18n-aria="nav.aria">
+      <div class="container">
+        <ul class="main-nav__list">
+          <li><a class="main-nav__link" href="./index.html" data-i18n="nav.home">Accueil</a></li>
+        </ul>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main" class="container">
+    <!-- Fiche du club -->
+    <section class="section" aria-labelledby="team-title">
+      <div class="section__head">
+        <h1 id="team-title" class="section__title" data-i18n="team.title">Fiche du club</h1>
+        <a class="section__link" href="./index.html" data-i18n="nav.back">Retour à l'accueil</a>
+      </div>
+      <!-- Les états (chargement, id invalide, introuvable, erreur) et le rendu
+           sont injectés par js/team.js dans cette carte existante. -->
+      <div class="fixtures-card" id="team-card" aria-live="polite"></div>
+    </section>
+
+    <!-- Effectif (liste simple, jamais de .table ; masqué par js/team.js
+         tant que le club n'est pas chargé) -->
+    <section class="section" id="squad-section" aria-labelledby="squad-title">
+      <div class="section__head">
+        <h2 id="squad-title" class="section__title" data-i18n="team.squadTitle">Effectif</h2>
+      </div>
+      <div class="fixtures-card" id="squad-card" aria-live="polite"></div>
+    </section>
+
+    <!-- Prochains matchs (liste .match-row, jamais de .table) -->
+    <section class="section" id="matches-section" aria-labelledby="matches-title">
+      <div class="section__head">
+        <h2 id="matches-title" class="section__title" data-i18n="matches.title">Prochains matchs</h2>
+      </div>
+      <div class="fixtures-card" id="matches-card" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <p class="site-footer__note" data-i18n="footer.note">
+        Pitchside — fiches de clubs, effectifs et prochains matchs.
+      </p>
+      <nav aria-label="Liens de pied de page" data-i18n-aria="footer.aria">
+        <ul class="site-footer__links">
+          <li><a href="./privacy.html" data-i18n="footer.privacy">Confidentialité</a></li><li><a href="./mentions-legales.html" data-i18n="footer.legal">Mentions légales</a></li>
+        </ul>
+      </nav>
+      <p class="site-footer__note" lang="en" dir="ltr">Football data provided by the <a href="https://www.football-data.org" target="_blank" rel="noopener noreferrer">Football-Data.org</a> API.</p>
+      <p class="site-footer__note" data-i18n="footer.logos">Les logos et écussons appartiennent à leurs propriétaires respectifs. Pitchside n'est affilié à aucun club, ligue ou compétition.</p>
+    </div>
+  </footer>
+
+  <!-- Scripts classiques (defer) : ics.js expose window.PitchsideIcs pour team.js -->
+  <script defer src="./js/ics.js"></script>
+  <script defer src="./js/team.js"></script>
+</body>
+</html>
