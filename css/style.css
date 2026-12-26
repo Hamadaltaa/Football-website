@@ -2219,3 +2219,6 @@ html[dir="rtl"] .match-row__score small {
   .match-row__info { display: none; }
   .match-row__status:empty { display: none; }
 }
+
+.team-link{display:inline-flex;align-items:center;gap:.5rem;min-width:0;min-height:24px;color:inherit;text-decoration:none}
+.team-link:hover .match-row__team-name,.team-link:hover{text-decoration:underline}

@@ -1333,6 +1333,20 @@ function validTeamId(value) {
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
+/** [Fiche équipe] Regroupe logo + nom d'un club dans un lien vers
+ *  team.html?id=<id>&lang=<langue active>. Valide l'identifiant avec
+ *  validTeamId ; id absent / invalide / <= 0 → renvoie innerMarkup tel quel
+ *  (aucun lien, affichage actuel). innerMarkup est déjà échappé par les
+ *  appelants ; seul le href est échappé ici. La langue suit automatiquement
+ *  state.lang : setLanguage() appelle renderAll(), qui re-rend matchs,
+ *  classements et favoris, donc les liens sont reconstruits à chaque fois. */
+function teamLinkMarkup(teamId, innerMarkup) {
+  const id = validTeamId(teamId);
+  if (id === null || id <= 0) return innerMarkup;
+  const href = `team.html?id=${id}&lang=${encodeURIComponent(state.lang)}`;
+  return `<a class="team-link" href="${esc(href)}">${innerMarkup}</a>`;
+}
+
 /** Valide un nom d'équipe : 1 à 80 caractères après trim. */
 function validTeamName(value) {
   const trimmed = String(value ?? "").trim();
@@ -1551,9 +1565,12 @@ function renderFavorites() {
     .filter((code) => LEAGUE_NAMES[code] != null);
   const removeLabel = t("favorites.remove");
 
+  // [Fiche équipe] Le nom de chaque équipe favorite devient un lien vers la
+  // fiche du club (teamLinkMarkup, contenu .favorites-chip__label inchangé) ;
+  // le bouton × reste HORS du lien. Les pastilles de compétitions ne changent pas.
   const chips = teams.map((team) => `
     <li class="favorites-chip">
-      <span class="favorites-chip__label">${esc(team.name)}</span>
+      ${teamLinkMarkup(team.id, `<span class="favorites-chip__label">${esc(team.name)}</span>`)}
       <button type="button" class="favorites-chip__remove"
         data-action="fav-remove" data-fav-kind="team" data-fav-id="${esc(team.id)}"
         aria-label="${esc(`${removeLabel}: ${team.name}`)}">×</button>
@@ -1997,12 +2014,20 @@ function matchRowMarkup(match) {
     ? `<bdi dir="ltr" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi>`
     : scoreMarkup(match);
   const statusContent = upcomingNoScore ? "" : statusMarkup(match);
+  // [Fiche équipe] UN SEUL lien (logo + nom) par club via teamLinkMarkup() ;
+  // les boutons étoile restent HORS du lien. Le nom n'est annoncé qu'une fois
+  // (le logo est décoratif : alt="" et repli aria-hidden). Aucun enfant direct
+  // ajouté à .match-row : le lien vit dans la cellule d'équipe existante.
+  const homeLink = teamLinkMarkup(match.homeId,
+    `${homeLogo} <span class="match-row__team-name">${esc(match.home.name)}</span>`);
+  const awayLink = teamLinkMarkup(match.awayId,
+    `<span class="match-row__team-name">${esc(match.away.name)}</span> ${awayLogo}`);
   return `
     <div class="match-row">
       <div class="match-row__info">${infoContent}</div>
-      <div class="match-row__team match-row__team--home">${homeStar} ${homeLogo} <span class="match-row__team-name">${esc(match.home.name)}</span></div>
+      <div class="match-row__team match-row__team--home">${homeStar} ${homeLink}</div>
       <div class="match-row__score">${scoreContent}</div>
-      <div class="match-row__team match-row__team--away"><span class="match-row__team-name">${esc(match.away.name)}</span> ${awayLogo} ${awayStar}</div>
+      <div class="match-row__team match-row__team--away">${awayLink} ${awayStar}</div>
       <div class="match-row__status">${statusContent}</div>
     </div>`;
 }
@@ -2301,14 +2326,17 @@ function standingsMarkupContent(competition) {
     // [T-logos-2a] Logo de l'équipe (sm) à côté du nom ; clé générée seule-
     // ment dans la chaîne HTML (adresse et nom dans le registre).
     const logo = logoSlotMarkup(row.logo, row.team, "sm");
+    // [Fiche équipe] Logo + nom regroupés dans un lien vers la fiche du club
+    // (teamLinkMarkup, id via row.teamId) ; l'étoile reste HORS du lien.
+    const teamLink = teamLinkMarkup(row.teamId,
+      `${logo}<span class="cell-team__name">${esc(row.team)}</span>`);
     return `
       <tr>
         <td class="cell-pos">${esc(row.pos)}</td>
         <td class="cell-team">
           <span class="cell-team__inner">
             ${star}
-            ${logo}
-            <span class="cell-team__name">${esc(row.team)}</span>
+            ${teamLink}
           </span>
         </td>
         <td>${esc(row.played)}</td>
