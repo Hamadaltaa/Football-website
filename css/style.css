@@ -2192,3 +2192,30 @@ html[dir="rtl"] .match-row__score small {
   color: var(--ink);
   font: inherit;
 }
+
+.match-row__status {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.match-row { grid-template-columns: 66px minmax(0, 1fr) 72px minmax(0, 1fr) 66px; }
+
+@media (max-width: 760px) {
+  .match-row { grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr); }
+  .match-row__info { display: none; }
+  .match-row__status:empty { display: none; }
+}

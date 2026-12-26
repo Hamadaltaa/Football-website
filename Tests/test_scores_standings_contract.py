@@ -323,7 +323,9 @@ def test_scores_calls_provider_once_with_all_seven_competition_ids(client):
     assert request.url.path == "/v4/matches"
     query = request.url.params
     assert query.get("dateFrom") == "2026-12-18"
-    assert query.get("dateTo") == "2026-12-19"
+    # Contrat fournisseur : dateTo est une borne exclusive (minuit UTC), le
+    # provider envoie donc date_to + 1 jour pour couvrir le 19 inclus.
+    assert query.get("dateTo") == "2026-12-20"
     competitions_param = query.get("competitions")
     assert competitions_param == ",".join(EXPECTED_COMPETITION_IDS)
     assert competitions_param.split(",") == EXPECTED_COMPETITION_IDS
@@ -356,7 +358,8 @@ def test_scores_season_param_does_not_change_provider_call_or_response(client):
     assert request.url.path == "/v4/matches"
     assert "season" not in request.url.params
     assert request.url.params.get("dateFrom") == "2026-12-18"
-    assert request.url.params.get("dateTo") == "2026-12-19"
+    # dateTo exclusif côté fournisseur : 19 inclus => dateTo = 2026-12-20.
+    assert request.url.params.get("dateTo") == "2026-12-20"
 
     assert r1.headers["X-Pitchside-Cache"] == "fresh-or-hit"
     assert r2.headers["X-Pitchside-Cache"] == "fresh-or-hit"
@@ -368,6 +371,69 @@ def test_scores_season_param_does_not_change_provider_call_or_response(client):
     )
     assert entry is not None
     assert r1.json() == r2.json()
+
+
+@pytest.mark.parametrize(
+    ("date_from", "date_to", "expected_date_to"),
+    [
+        pytest.param("2026-12-26", "2026-12-26", "2026-12-27", id="single-day"),
+        pytest.param("2026-12-18", "2026-12-25", "2026-12-26", id="seven-day"),
+    ],
+)
+def test_scores_provider_query_uses_exclusive_date_to_plus_one(
+    client, date_from, date_to, expected_date_to
+):
+    """Régression : /v4/matches traite dateTo comme une borne exclusive.
+
+    Le contrat public /api/scores reste inclusif : pour une plage
+    [from, to], le fournisseur doit recevoir dateFrom=from et
+    dateTo=to + 1 jour (sinon une plage d'un seul jour renvoie 0 match).
+    """
+    backend = _install_provider(
+        client,
+        {"/matches": {"matches": [_raw_match(utc_date=f"{date_from}T20:00:00Z")]}},
+    )
+
+    response = client.get(
+        "/api/scores",
+        params={"from": date_from, "to": date_to},
+    )
+
+    assert response.status_code == 200, response.text
+    assert len(backend.requests) == 1
+    query = backend.requests[0].url.params
+    assert query.get("dateFrom") == date_from
+    assert query.get("dateTo") == expected_date_to
+
+
+def test_scores_single_day_range_exposes_match_on_requested_day(client):
+    """Régression : un match le jour demandé (from == to) reste exposé."""
+    match = _raw_match(
+        fixture_id=2626,
+        utc_date="2026-12-26T20:00:00Z",
+        competition_id=2021,
+        competition_code="PL",
+        competition_name="Premier League",
+    )
+    backend = _install_provider(client, {"/matches": {"matches": [match]}})
+
+    response = client.get(
+        "/api/scores",
+        params={"from": "2026-12-26", "to": "2026-12-26"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert len(backend.requests) == 1
+    query = backend.requests[0].url.params
+    assert query.get("dateFrom") == "2026-12-26"
+    assert query.get("dateTo") == "2026-12-27"
+
+    body = response.json()
+    assert len(body) == 1
+    assert body[0]["competition_code"] == "PL"
+    assert body[0]["date"] == "2026-12-26T20:00:00Z"
+    assert body[0]["home_team"] == "Arsenal"
+    assert body[0]["away_team"] == "Chelsea"
 
 
 def test_scores_ded_match_returns_ded_league_id(client):

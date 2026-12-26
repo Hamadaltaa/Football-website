@@ -73,7 +73,8 @@ TEST_API_KEY = "test-key"  # clé factice, jamais une vraie clé API
 ALL_COMPETITIONS_IDS = "2021,2001,2015,2002,2019,2003,2014"
 SCORES_PARAMS = {
     "dateFrom": "2026-12-18",
-    "dateTo": "2026-12-19",
+    # dateTo est exclusif côté football-data.org : 19 inclus => 2026-12-20.
+    "dateTo": "2026-12-20",
     "competitions": ALL_COMPETITIONS_IDS,
 }
 

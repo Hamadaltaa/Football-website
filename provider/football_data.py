@@ -12,7 +12,7 @@ import os
 import time
 import urllib.parse
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
 
@@ -422,7 +422,10 @@ class FootballDataProvider:
 
         params = {
             "dateFrom": date_from.isoformat(),
-            "dateTo": date_to.isoformat(),
+            # football-data.org v4 filtre dateFrom <= utcDate < dateTo : la borne
+            # dateTo est exclusive (dateFrom == dateTo sur un même jour renvoie 0).
+            # On envoie donc date_to + 1 jour pour inclure le jour date_to.
+            "dateTo": (date_to + timedelta(days=1)).isoformat(),
             "competitions": ",".join(str(competition_id) for competition_id in selected_ids),
         }
         payload = await self._get("/matches", params)

@@ -81,6 +81,7 @@ const I18N = {
     "fixtures.compLabel": "Compétition",
     "fixtures.compAll": "Toutes les compétitions",
     "fixtures.compEmpty": "Aucune rencontre pour cette compétition.",
+    "fixtures.addCalendar": "Ajouter {home} - {away} au calendrier",
     "standings.empty": "Classement indisponible.",
     "standings.season": "Saison",
     "freshness.updated": "Mis à jour {relative}",
@@ -182,6 +183,7 @@ const I18N = {
     "fixtures.compLabel": "Competition",
     "fixtures.compAll": "All competitions",
     "fixtures.compEmpty": "No fixtures for this competition.",
+    "fixtures.addCalendar": "Add {home} - {away} to calendar",
     "standings.empty": "Standings unavailable.",
     "standings.season": "Season",
     "freshness.updated": "Updated {relative}",
@@ -281,6 +283,7 @@ const I18N = {
     "fixtures.compLabel": "المسابقة",
     "fixtures.compAll": "كل المسابقات",
     "fixtures.compEmpty": "لا توجد مباريات لهذه المسابقة.",
+    "fixtures.addCalendar": "إضافة {home} - {away} إلى التقويم",
     "standings.empty": "الترتيب غير متاح.",
     "standings.season": "الموسم",
     "freshness.updated": "آخر تحديث {relative}",
@@ -953,6 +956,7 @@ const STATUS_ALIASES = {
   scheduled: [
     "scheduled", "a venir", "upcoming", "not started",
     "قادمة", "ns", "tbd", "a determiner", "لم تبدأ", "يحدد لاحقا",
+    "timed", "programme", "مجدول",
   ],
   postponed: [
     "postponed", "reporte", "مؤجلة", "تأجلت", "pst",
@@ -1197,6 +1201,10 @@ function adaptScores(payload) {
     byDate.get(date).matches.push({
       id: String(row.id ?? `${date}-${byDate.get(date).matches.length}`),
       time: kickoffTime,
+      // [ICS] Date/heure UTC brute de la ligne (telle quelle, sans
+      // transformation) ou null si absente. Sert uniquement à l'export
+      // calendrier ; ni time, ni regroupement, ni autre champ ne changent.
+      kickoff: row.date ?? null,
       status: parsed.status,
       minute,
       statusLabel: parsed.label,
@@ -1965,6 +1973,9 @@ function matchRowMarkup(match) {
   // 7 colonnes fixes, aucun enfant direct ne doit y être ajouté.
   // [T-logos-2a] Même règle pour le logo : il vit dans la cellule d'équipe,
   // à côté du nom — aucun enfant direct ajouté à .match-row.
+  // [Badges] Les divs .match-row__badge (initiales domicile/extérieur) sont
+  // supprimées littéralement ; la grille CSS n'est pas retouchée (décision
+  // utilisateur assumée).
   const homeStar = match.homeId != null
     ? favButtonMarkup("team", match.homeId, match.home.name)
     : "";
@@ -1975,16 +1986,136 @@ function matchRowMarkup(match) {
   // contient qu'une clé générée ; adresse et nom restent dans le registre.
   const homeLogo = logoSlotMarkup(match.home.logo, match.home.name, "sm");
   const awayLogo = logoSlotMarkup(match.away.logo, match.away.name, "sm");
+  // Match à venir sans score (scheduled && pas de score) : .match-row__info
+  // est vide, l'heure est déplacée dans la cellule centrale .match-row__score
+  // (style inline discret, isolat LTR pour le RTL) et .match-row__status est
+  // vide — ni statusMarkup ni bouton calendrier. Les autres statuts gardent
+  // l'heure dans .match-row__info et statusMarkup() dans .match-row__status.
+  const upcomingNoScore = match.status === "scheduled" && !match.score;
+  const infoContent = upcomingNoScore ? "" : esc(match.time || "–");
+  const scoreContent = upcomingNoScore
+    ? `<bdi dir="ltr" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi>`
+    : scoreMarkup(match);
+  const statusContent = upcomingNoScore ? "" : statusMarkup(match);
   return `
     <div class="match-row">
-      <div class="match-row__info">${esc(match.time || "–")}</div>
-      <div class="match-row__badge" style="background:${esc(match.home.color)}">${esc(match.home.short)}</div>
+      <div class="match-row__info">${infoContent}</div>
       <div class="match-row__team match-row__team--home">${homeStar} ${homeLogo} <span class="match-row__team-name">${esc(match.home.name)}</span></div>
-      <div class="match-row__score">${scoreMarkup(match)}</div>
+      <div class="match-row__score">${scoreContent}</div>
       <div class="match-row__team match-row__team--away"><span class="match-row__team-name">${esc(match.away.name)}</span> ${awayLogo} ${awayStar}</div>
-      <div class="match-row__badge" style="background:${esc(match.away.color)}">${esc(match.away.short)}</div>
-      <div class="match-row__status">${statusMarkup(match)}</div>
+      <div class="match-row__status">${statusContent}</div>
     </div>`;
+}
+
+/** [ICS] Timestamp exploitable d'un kickoff (row.date brut) : renvoie le
+ *  nombre de millisecondes UTC, ou null si la valeur est absente ou non
+ *  parseable. Garde commune au rendu du bouton et au clic. */
+function kickoffTimeMs(kickoff) {
+  if (kickoff == null || kickoff === "") return null;
+  const ts = new Date(kickoff).getTime();
+  return Number.isFinite(ts) ? ts : null;
+}
+
+/** [ICS] Bouton « ajouter au calendrier » : rendu UNIQUEMENT pour un match
+ *  « scheduled » dont le kickoff est strictement futur. Style minimal en
+ *  inline — la feuille de style n'est pas modifiée. Sinon, chaîne vide.
+ *  NOTE : matchRowMarkup() ne l'appelle plus (la cellule .match-row__status
+ *  des matchs à venir est vide) ; la fonction est conservée telle quelle,
+ *  de même que le handler [data-action="ics"] et les utilitaires [ICS]. */
+function calendarButtonMarkup(match) {
+  if (match.status !== "scheduled") return "";
+  const ts = kickoffTimeMs(match.kickoff);
+  if (ts === null || ts <= Date.now()) return "";
+  const ariaLabel = esc(t("fixtures.addCalendar", {
+    home: match.home.name,
+    away: match.away.name,
+  }));
+  return `<button type="button" class="cal-btn" data-action="ics" data-match-id="${esc(match.id)}" aria-label="${ariaLabel}" style="background:none;border:0;cursor:pointer;padding:0;margin-inline-start:6px;line-height:1">📅</button>`;
+}
+
+/** [ICS] Retrouve un match adapté dans state.data.fixtures (jours puis
+ *  matchs) à partir de son identifiant. Renvoie null si introuvable. */
+function findFixtureMatchById(rawId) {
+  if (rawId == null || rawId === "") return null;
+  for (const day of state.data.fixtures ?? []) {
+    for (const match of day.matches ?? []) {
+      if (String(match.id) === String(rawId)) return match;
+    }
+  }
+  return null;
+}
+
+/** [ICS] Échappe une valeur de texte pour iCalendar (RFC 5545) :
+ *  \ → \\, ; → \;, , → \, et retours à la ligne → « \n » littéral. */
+function icsEscapeText(value) {
+  return String(value ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n|\r|\n/g, "\\n");
+}
+
+/** [ICS] Horodate UTC « AAAAMMJJTHHMMSSZ » (sans millisecondes). */
+function icsUtcStamp(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return String(date.getUTCFullYear()).padStart(4, "0")
+    + `${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}`
+    + `T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+}
+
+/** [ICS] Identifiant réduit à des caractères sûrs (UID et nom de fichier). */
+function icsSafeId(id) {
+  return String(id ?? "").replace(/[^A-Za-z0-9_-]/g, "-");
+}
+
+/** [ICS] Contenu complet du fichier .ics d'un match : lignes séparées par
+ *  CRLF, y compris après la dernière ligne. DTEND = DTSTART + 2 h. */
+function buildIcsContent(match) {
+  const start = new Date(match.kickoff);
+  const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+  const summary = `${match.home.name ?? ""} - ${match.away.name ?? ""}`;
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    `PRODID:-//${BRAND}//Fixtures//FR`,
+    "BEGIN:VEVENT",
+    `UID:match-${icsSafeId(match.id)}@pitchside`,
+    `DTSTAMP:${icsUtcStamp(new Date())}`,
+    `DTSTART:${icsUtcStamp(start)}`,
+    `DTEND:${icsUtcStamp(end)}`,
+    `SUMMARY:${icsEscapeText(summary)}`,
+    `DESCRIPTION:${icsEscapeText(match.competition ?? "")}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+/** [ICS] Télécharge le .ics d'un match via Blob + <a download> ; l'élément
+ *  éphémère et l'objet URL sont nettoyés immédiatement après le clic. */
+function downloadMatchIcs(match) {
+  const blob = new Blob(
+    [buildIcsContent(match)],
+    { type: "text/calendar;charset=utf-8" },
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `match-${icsSafeId(match.id)}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** [ICS] Clic sur [data-action="ics"] : retrouve le match dans
+ *  state.data.fixtures puis télécharge son .ics. Défensif : match introuvable
+ *  ou kickoff absent/invalide → aucune action, aucune erreur. */
+function handleIcsClick(rawId) {
+  const match = findFixtureMatchById(rawId);
+  if (!match) return;
+  if (kickoffTimeMs(match.kickoff) === null) return;
+  downloadMatchIcs(match);
 }
 
 function fixturesErrorMarkup() {
@@ -3212,6 +3343,11 @@ function bindEvents() {
       const grid = $("#news-grid");
       if (grid) grid.innerHTML = "";
       requestRefresh("news");
+    }
+    // [ICS] Bouton « ajouter au calendrier » d'un match scheduled à venir.
+    const icsBtn = event.target.closest('[data-action="ics"]');
+    if (icsBtn) {
+      handleIcsClick(icsBtn.dataset.matchId ?? "");
     }
     if (event.target.closest('[data-action="auth-open"]')) {
       const trigger = event.target.closest('[data-action="auth-open"]');
