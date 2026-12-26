@@ -2235,3 +2235,11 @@ html[dir="rtl"] .match-row__score small {
 
 .fixtures-card__comp{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;padding:.5rem 1rem;font-size:.85rem}
 .fixtures-card__comp a{display:inline-flex;align-items:center;min-height:24px;color:inherit}
+
+.scores-ribbon__list{flex:1;min-width:0}
+.score-pill__btn{display:inline-flex;align-items:center;gap:9px;min-height:32px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.ticker-btn{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid var(--line);border-radius:50%;background:none;color:var(--ink-2);cursor:pointer}
+.ticker-btn[hidden]{display:none}
+.ticker-btn::before{content:"";width:8px;height:10px;box-sizing:border-box;border-inline:3px solid currentColor}
+.ticker-btn[aria-pressed="true"]::before{width:0;height:0;border-block:5px solid transparent;border-inline:0;border-left:8px solid currentColor}
+.ticker-btn:hover,.ticker-btn:focus-visible{color:var(--ink);border-color:var(--line-strong)}

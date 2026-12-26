@@ -83,14 +83,15 @@
 
   <!-- Bandeau de scores en direct (masqué tant qu'aucun match n'est en cours) -->
   <div class="scores-ribbon" id="scores-ribbon" hidden>
-    <div class="container scores-ribbon__inner">
-      <span class="scores-ribbon__label">
-        <span class="dot-live" aria-hidden="true"></span>
-        <span data-i18n="status.liveShort">LIVE</span>
-      </span>
-      <ul class="scores-ribbon__list" id="scores-ribbon-list" role="list"></ul>
-    </div>
+  <div class="container scores-ribbon__inner">
+    <span class="scores-ribbon__label">
+      <span class="dot-live" aria-hidden="true"></span>
+      <span data-i18n="fixtures.today">Aujourd'hui</span>
+    </span>
+    <ul class="scores-ribbon__list" id="scores-ribbon-list" role="list"></ul>
+    <button type="button" class="ticker-btn" id="ticker-toggle" aria-pressed="false" aria-label="Pause du défilement" hidden></button>
   </div>
+</div>
 
   <main id="main" class="container">
     <!-- À la une -->

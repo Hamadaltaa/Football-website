@@ -55,7 +55,7 @@ const I18N = {
     "actions.subscribe": "Créer un compte",
     "actions.login": "Connexion",
     "nav.home": "Accueil", "nav.sports": "Sports", "nav.scores": "Scores",
-    "nav.watch": "Watch", "nav.bet": "Paris", "nav.more": "Plus",
+    "nav.watch": "Watch", "nav.more": "Plus",
     "nav.footballAria": "Navigation football", "nav.mainAria": "Navigation principale",
     "subnav.home": "Accueil", "subnav.news": "Actualités", "subnav.watch": "Watch",
     "subnav.scoresFixtures": "Scores & Matchs", "subnav.tables": "Classements",
@@ -93,6 +93,8 @@ const I18N = {
     "freshness.paused": "Actualisation en pause · dernière mise à jour {relative}",
     "refresh.pause": "Mettre en pause l'actualisation",
     "refresh.resume": "Reprendre l'actualisation",
+    "ticker.pause": "Mettre en pause le défilement",
+    "ticker.resume": "Reprendre le défilement",
     "table.pos": "Pos", "table.team": "Équipe",
     "table.pl": "J", "table.w": "G", "table.d": "N", "table.l": "P",
     "table.gf": "BP", "table.ga": "BC", "table.gd": "Diff", "table.pts": "Pts",
@@ -159,7 +161,7 @@ const I18N = {
     "actions.langLabel": "Language", "actions.subscribe": "Sign up",
     "actions.login": "Log in",
     "nav.home": "Home", "nav.sports": "Sports", "nav.scores": "Scores",
-    "nav.watch": "Watch", "nav.bet": "Betting", "nav.more": "More",
+    "nav.watch": "Watch", "nav.more": "More",
     "nav.footballAria": "Football navigation", "nav.mainAria": "Main navigation",
     "subnav.home": "Home", "subnav.news": "News", "subnav.watch": "Watch",
     "subnav.scoresFixtures": "Scores & Fixtures", "subnav.tables": "Tables",
@@ -198,6 +200,8 @@ const I18N = {
     "freshness.paused": "Auto-refresh paused · last updated {relative}",
     "refresh.pause": "Pause auto-refresh",
     "refresh.resume": "Resume auto-refresh",
+    "ticker.pause": "Pause scrolling",
+    "ticker.resume": "Resume scrolling",
     "table.pos": "Pos", "table.team": "Team",
     "table.pl": "P", "table.w": "W", "table.d": "D", "table.l": "L",
     "table.gf": "GF", "table.ga": "GA", "table.gd": "GD", "table.pts": "Pts",
@@ -263,7 +267,7 @@ const I18N = {
     "actions.langLabel": "اللغة", "actions.subscribe": "إنشاء حساب",
     "actions.login": "تسجيل الدخول",
     "nav.home": "الرئيسية", "nav.sports": "الرياضات", "nav.scores": "النتائج",
-    "nav.watch": "مشاهدة", "nav.bet": "الرهانات", "nav.more": "المزيد",
+    "nav.watch": "مشاهدة", "nav.more": "المزيد",
     "nav.footballAria": "تصفح كرة القدم", "nav.mainAria": "التنقل الرئيسي",
     "subnav.home": "الرئيسية", "subnav.news": "الأخبار", "subnav.watch": "مشاهدة",
     "subnav.scoresFixtures": "النتائج والمباريات", "subnav.tables": "الترتيب",
@@ -301,6 +305,8 @@ const I18N = {
     "freshness.paused": "التحديث التلقائي متوقف · آخر تحديث {relative}",
     "refresh.pause": "إيقاف التحديث التلقائي مؤقتاً",
     "refresh.resume": "استئناف التحديث التلقائي",
+    "ticker.pause": "إيقاف التمرير مؤقتًا",
+    "ticker.resume": "استئناف التمرير",
     "table.pos": "المركز", "table.team": "الفريق",
     "table.pl": "لعب", "table.w": "فاز", "table.d": "تعادل", "table.l": "خسر",
     "table.gf": "له", "table.ga": "عليه", "table.gd": "الفارق", "table.pts": "النقاط",
@@ -2090,7 +2096,7 @@ function matchRowMarkup(match) {
   const awayLink = teamLinkMarkup(match.awayId,
     `<span class="match-row__team-name">${esc(match.away.name)}</span> ${awayLogo}`);
   return `
-    <div class="match-row">
+    <div class="match-row" data-match-id="${esc(match.id)}" tabindex="-1">
       <div class="match-row__info">${infoContent}</div>
       <div class="match-row__team match-row__team--home">${homeStar} ${homeLink}</div>
       <div class="match-row__score">${scoreContent}</div>
@@ -2397,49 +2403,520 @@ function renderFixtures() {
   hydrateLogos(root);
 }
 
+/** [Ribbon] Contenu central d'une pastille : { html (échappé), scoreText (brut) }.
+ *  scheduled sans score → heure (isolat LTR) ; score → score + mention t.a.b.
+ *  inchangée ; sinon « – ». */
+function ribbonCenterParts(m) {
+  if (m.status === "scheduled" && !m.score) {
+    const time = m.time || "–";
+    return { html: `<bdi dir="ltr">${esc(time)}</bdi>`, scoreText: time };
+  }
+  if (m.score) {
+    let html = `${esc(m.score.home)} - ${esc(m.score.away)}`;
+    if (m.penalties) {
+      html += ` <small>${esc(t("score.pens"))} <bdi dir="ltr">${esc(m.penalties.home)} - ${esc(m.penalties.away)}</bdi></small>`;
+    }
+    return { html, scoreText: `${m.score.home} - ${m.score.away}` };
+  }
+  return { html: "–", scoreText: "–" };
+}
+
+/** [Ribbon] Statut visible + statut accessible d'une pastille. Statut inconnu :
+ *  t("status.<statut>") si la clé existe dans les 3 langues, sinon le libellé
+ *  brut de l'API ou « À venir ». */
+function ribbonStatusParts(m) {
+  switch (m.status) {
+    case "live":
+      if (m.minute != null) {
+        return {
+          html: `<bdi dir="ltr">${esc(m.minute)}'</bdi>`,
+          statusText: `${t("status.live")} ${m.minute}'`,
+        };
+      }
+      return { html: esc(t("status.live")), statusText: t("status.live") };
+    case "ht":
+      return { html: esc(t("status.ht")), statusText: t("status.ht") };
+    case "ft":
+      return { html: esc(t("status.ft")), statusText: t("status.ft") };
+    case "scheduled": {
+      // Heure ajoutée au statut accessible seulement si elle n'est pas déjà
+      // affichée comme scoreText (évite « 15:00, À venir 15:00 ») : le centre
+      // d'une pastille scheduled sans score EST l'heure.
+      const { scoreText } = ribbonCenterParts(m);
+      const timeSuffix = m.time && m.time !== scoreText ? ` ${m.time}` : "";
+      return {
+        html: esc(t("status.scheduled")),
+        statusText: `${t("status.scheduled")}${timeSuffix}`,
+      };
+    }
+    default: {
+      const key = `status.${m.status}`;
+      const hasKey = ["fr", "en", "ar"].every((lang) =>
+        Object.prototype.hasOwnProperty.call(I18N[lang], key));
+      const text = hasKey ? t(key) : (m.statusLabel || t("status.scheduled"));
+      return { html: esc(text), statusText: text };
+    }
+  }
+}
+
+/** [Ribbon] Nom accessible COMPLET d'une pastille (texte brut, échappé par
+ *  l'appelant) : « Home - Away, score, statut[, t.a.b. h - a] ». */
+function ribbonAriaLabel(m) {
+  const home = m.home?.name ?? "";
+  const away = m.away?.name ?? "";
+  const { scoreText } = ribbonCenterParts(m);
+  const { statusText } = ribbonStatusParts(m);
+  let label = `${home} - ${away}, ${scoreText}, ${statusText}`;
+  if (m.penalties) {
+    label += `, ${t("score.pens")} ${m.penalties.home} - ${m.penalties.away}`;
+  }
+  return label;
+}
+
+/** [Ribbon] Markup d'une pastille du bandeau : <li class="score-pill"> avec un
+ *  bouton .score-pill__btn (data-match-id + aria-label complet). Toutes les
+ *  données passent par esc() ; classes CSS existantes uniquement. */
+function ribbonPillMarkup(m) {
+  const center = ribbonCenterParts(m);
+  const status = ribbonStatusParts(m);
+  const aria = ribbonAriaLabel(m);
+  const ftClass = m.status === "ft" ? " score-pill__status--ft" : "";
+  return `
+    <li class="score-pill">
+      <button type="button" class="score-pill__btn"
+        data-match-id="${esc(m.id)}" aria-label="${esc(aria)}">
+        <span class="score-pill__team">${esc(m.home?.short)}</span>
+        <span class="score-pill__score">${center.html}</span>
+        <span class="score-pill__team">${esc(m.away?.short)}</span>
+        <span class="score-pill__status${ftClass}">${status.html}</span>
+      </button>
+    </li>`;
+}
+
 function renderRibbon() {
   const ribbon = $("#scores-ribbon");
   const list = $("#scores-ribbon-list");
   if (!ribbon || !list) return;
 
-  // [Jour] Le bandeau LIVE n'est affiché QUE pour « Aujourd'hui »
-  // (state.dayOffset === 0) ; pour hier/demain il est vidé et masqué.
-  if (state.dayOffset !== 0) {
+  const dot = $("#scores-ribbon .dot-live");
+  const toggle = $("#ticker-toggle");
+
+  // [Ribbon] TOUS les matchs d'AUJOURD'HUI (day.date === casablancaDate(0)),
+  // quel que soit state.dayOffset, tous statuts confondus, SANS compFilter ni
+  // favoritesOnly, dans l'ordre source de day.matches. Erreur API ou date
+  // inexploitable → 0 match → bandeau masqué (jamais de données figées).
+  const today = state.fixturesError ? null : casablancaDate(0);
+  const matches = today
+    ? (state.data.fixtures ?? []).flatMap((day) =>
+        day.date === today ? (day.matches ?? []) : [])
+    : [];
+
+  if (!matches.length) {
+    tickerRemoveClones(list);
+    stopTickerRaf();
+    tickerState.period = 0;
+    tickerState.overflows = false;
+    tickerState.signature = "";
+    // Bandeau entièrement masqué : la position et les états de pause sont
+    // réinitialisés — au prochain affichage, la boucle repartira du début
+    // (ce n'est pas un « refresh » : le contenu a disparu).
+    tickerState.offsetPx = 0;
+    tickerState.savedScrollLeft = null;
+    tickerState.wasPaused = false;
     list.innerHTML = "";
     ribbon.hidden = true;
+    if (dot) dot.hidden = true;
+    if (toggle) toggle.hidden = true;
     return;
   }
 
-  // [A] Uniquement les matchs réellement en cours, et jamais de données
-  // figées après un échec API (state.fixturesError).
-  const live = state.fixturesError
-    ? []
-    : (state.data.fixtures ?? [])
-        .flatMap((day) => day.matches)
-        .filter((m) => (m.status === "live" || m.status === "ht") && m.score);
+  // Point « live » du label (hors liste) : visible s'il y a au moins un match
+  // en cours (live ou ht). Le label lui-même est géré par applyStaticI18n.
+  if (dot) {
+    dot.hidden = !matches.some((m) => m.status === "live" || m.status === "ht");
+  }
 
-  if (!live.length) {
-    list.innerHTML = "";
-    ribbon.hidden = true;
+  const markup = matches.map(ribbonPillMarkup).join("");
+
+  // [Stabilité] Markup identique et bandeau déjà visible : ne pas reconstruire
+  // (préserve focus, survol et position de défilement), juste re-mesurer.
+  if (markup === tickerState.signature && !ribbon.hidden) {
+    ribbon.hidden = false;
+    refreshTicker();
     return;
   }
 
-  list.innerHTML = live.map((m) => `
-    <li class="score-pill">
-      <span class="score-pill__team">${esc(m.home.short)}</span>
-      <span class="score-pill__score">${esc(m.score.home)} - ${esc(m.score.away)}${
-        m.penalties
-          ? ` <small>${esc(t("score.pens"))} <bdi dir="ltr">${esc(m.penalties.home)} - ${esc(m.penalties.away)}</bdi></small>`
-          : ""
-      }</span>
-      <span class="score-pill__team">${esc(m.away.short)}</span>
-      <span class="score-pill__status">${
-        m.minute != null
-          ? `<bdi dir="ltr">${esc(m.minute)}'</bdi>`
-          : esc(t("status.live"))
-      }</span>
-    </li>`).join("");
+  // [Stabilité] Focus : si un bouton de pastille avait le focus avant le
+  // rebuild, le lui rendre après (même data-match-id) ; sinon ne rien faire.
+  const active = document.activeElement;
+  const focusMatchId = list.contains(active)
+    && active instanceof HTMLElement
+    && active.classList.contains("score-pill__btn")
+    ? active.getAttribute("data-match-id")
+    : null;
+
+  // Reduced-motion : préserver aussi la position scrollLeft du défilement
+  // manuel avant/après rebuild.
+  if (tickerPrefersReducedMotion()) {
+    tickerState.savedScrollLeft = list.scrollLeft;
+  }
+
+  tickerRemoveClones(list);
+  list.innerHTML = markup;
+  tickerState.signature = markup;
   ribbon.hidden = false;
+
+  if (focusMatchId) {
+    const target = [...list.querySelectorAll(".score-pill__btn")]
+      .find((btn) => btn.getAttribute("data-match-id") === focusMatchId);
+    if (target) target.focus({ preventScroll: true });
+  }
+
+  refreshTicker();
+}
+
+/* --------------------------------------------------------------------------
+   8bis. Bandeau de scores — défilement automatique (ticker)
+
+   rAF ~32 px/s (jamais setInterval), boucle infinie par duplication des <li>
+   originaux (clones aria-hidden, boutons tabindex="-1"), pause cumulative :
+   survol, focus clavier dans la liste, toucher, bouton #ticker-toggle
+   (persisté sessionStorage), prefers-reduced-motion, document masqué.
+   En pause, scrollLeft n'est JAMAIS écrit par la boucle (défilement manuel
+   natif conservé) ; à la reprise, offsetPx est resynchronisé depuis
+   Math.abs(scrollLeft) % période.
+   -------------------------------------------------------------------------- */
+
+/** Vitesse constante du défilement (px par seconde). */
+const TICKER_SPEED_PX_S = 32;
+/** Borne du delta-temps entre deux frames (évite un grand saut après un
+ *  onglet masqué ou une frame bloquée). */
+const TICKER_MAX_DT_MS = 100;
+/** Clé sessionStorage de la pause du bouton #ticker-toggle (même approche que
+ *  refreshPaused/REFRESH_PAUSE_KEY ; lecture/écriture protégées try/catch). */
+const TICKER_PAUSE_KEY = "pitchside:tickerPaused";
+
+/** État dédié du ticker (module-level, hors state). */
+const tickerState = {
+  offsetPx: 0,          // position normalisée modulo la période de boucle
+  rafId: null,          // identifiant requestAnimationFrame (null = arrêté)
+  lastTs: null,         // horodatage de la dernière frame (ms)
+  touchActive: false,   // un doigt touche la liste
+  buttonPaused: false,  // pause persistée par le bouton #ticker-toggle
+  wasPaused: false,     // la boucle était-elle en pause à la frame précédente
+  period: 0,            // période de boucle courante (px), 0 = non mesurable
+  overflows: false,     // la liste (sans clones) déborde-t-elle réellement ?
+  signature: "",        // markup des originaux (évite un rebuild inutile)
+  savedScrollLeft: null, // scrollLeft à préserver en reduced-motion
+  resizeRaf: null,      // rAF de re-mesure débouncée (resize) — annulé au teardown
+};
+
+/** Restreint une position scrollLeft exploitable : valeurs négatives acceptées
+ *  (RTL moderne), bornes 0..scrollWidth-clientWidth (LTR et repli RTL ancien). */
+function tickerClampScroll(list, value) {
+  const max = Math.max(0, list.scrollWidth - list.clientWidth);
+  const n = Number.isFinite(value) ? value : 0;
+  if (n < 0) return -Math.min(-n, max);
+  return Math.min(n, max);
+}
+
+try {
+  tickerState.buttonPaused = sessionStorage.getItem(TICKER_PAUSE_KEY) === "1";
+} catch {
+  tickerState.buttonPaused = false; // stockage indisponible : pas de pause
+}
+
+/** Media query prefers-reduced-motion (résolue une fois ; null si absente). */
+let tickerReducedMql = null;
+try {
+  tickerReducedMql = window.matchMedia("(prefers-reduced-motion: reduce)");
+} catch {
+  tickerReducedMql = null;
+}
+
+/** L'utilisateur préfère-t-il une animation réduite ? */
+function tickerPrefersReducedMotion() {
+  return tickerReducedMql?.matches === true;
+}
+
+/** Le défilement est-il en sens RTL ? (attribut dir réel, repli sur la langue) */
+function tickerIsRtl() {
+  return document.documentElement.dir === "rtl" || state.lang === "ar";
+}
+
+/** Retire tous les clones de la liste (avant toute nouvelle mesure). */
+function tickerRemoveClones(list) {
+  list.querySelectorAll(".score-pill--clone").forEach((clone) => clone.remove());
+}
+
+/** [Boucle infinie] Duplique une fois tous les <li> originaux en clones
+ *  ajoutés à la fin : aria-hidden="true" et TOUS les boutons des clones en
+ *  tabindex="-1" (hors tabulation). */
+function tickerAddClones(list) {
+  const originals = [...list.children]
+    .filter((el) => !el.classList.contains("score-pill--clone"));
+  for (const li of originals) {
+    const clone = li.cloneNode(true);
+    clone.classList.add("score-pill--clone");
+    clone.setAttribute("aria-hidden", "true");
+    clone.querySelectorAll("button").forEach((btn) => {
+      btn.setAttribute("tabindex", "-1");
+    });
+    list.appendChild(clone);
+  }
+}
+
+/** Période de boucle : distance horizontale (valeur absolue, via
+ *  getBoundingClientRect) entre le premier <li> original et son clone ; repli
+ *  scrollWidth / 2 si la mesure est inexploitable. */
+function tickerPeriod(list) {
+  const originals = [...list.children]
+    .filter((el) => !el.classList.contains("score-pill--clone"));
+  const clones = [...list.children]
+    .filter((el) => el.classList.contains("score-pill--clone"));
+  if (originals.length > 0 && clones.length > 0) {
+    const a = originals[0].getBoundingClientRect().left;
+    const b = clones[0].getBoundingClientRect().left;
+    const distance = Math.abs(b - a);
+    if (Number.isFinite(distance) && distance > 0) return distance;
+  }
+  const half = list.scrollWidth / 2;
+  return Number.isFinite(half) && half > 0 ? half : 0;
+}
+
+/** Pause cumulative (OR) : bouton persisté, toucher, document masqué,
+ *  reduced-motion, survol souris (vérification dynamique : résiste à un
+ *  re-render sous le curseur) et focus clavier dans la liste. */
+function tickerIsPaused(list) {
+  if (tickerState.buttonPaused) return true;
+  if (tickerState.touchActive) return true;
+  if (document.hidden) return true;
+  if (tickerPrefersReducedMotion()) return true;
+  try {
+    if (list.matches(":hover")) return true;
+  } catch { /* sélecteur :hover non supporté : ignoré */ }
+  if (list.contains(document.activeElement)) return true;
+  return false;
+}
+
+/** Écrit la position courante. LTR : scrollLeft = offsetPx ; RTL : sens
+ *  inversé (scrollLeft = -offsetPx, accepté par les navigateurs modernes en
+ *  RTL). Repli navigateur ancien : si scrollLeft est borné ≥ 0 (l'écriture
+ *  négative est ignorée), position équivalente mesurée depuis la fin du
+ *  contenu — scrollWidth - clientWidth - offsetPx. */
+function tickerApplyScroll(list, period) {
+  const offset = period > 0 ? tickerState.offsetPx % period : 0;
+  if (tickerIsRtl()) {
+    const wanted = -offset;
+    list.scrollLeft = wanted;
+    if (offset > 0 && list.scrollLeft >= 0) {
+      // Repli : le navigateur a borné scrollLeft à 0.
+      list.scrollLeft = Math.max(0, list.scrollWidth - list.clientWidth - offset);
+    }
+  } else {
+    list.scrollLeft = offset;
+  }
+}
+
+/** Frame du ticker : avance offsetPx de vitesse × delta (borné) puis écrit la
+ *  position. En pause : aucun écriture de scrollLeft. Toute erreur est
+ *  avalée : le ticker ne doit jamais casser le reste de l'app. */
+function tickerStep(ts) {
+  tickerState.rafId = requestAnimationFrame(tickerStep);
+  try {
+    const list = $("#scores-ribbon-list");
+    const ribbon = $("#scores-ribbon");
+    if (!list || !ribbon || ribbon.hidden
+        || document.hidden || tickerPrefersReducedMotion()) {
+      tickerState.lastTs = null;
+      // Bandeau masqué ou reduced-motion : pas de boucle inutile.
+      if (!list || !ribbon || ribbon.hidden || tickerPrefersReducedMotion()) {
+        stopTickerRaf();
+      }
+      return;
+    }
+    if (tickerState.lastTs == null) {
+      tickerState.lastTs = ts;
+      return;
+    }
+    const dt = Math.min(Math.max(ts - tickerState.lastTs, 0), TICKER_MAX_DT_MS);
+    tickerState.lastTs = ts;
+    const period = tickerState.period;
+    if (!(period > 0)) return;
+    if (tickerIsPaused(list)) {
+      tickerState.wasPaused = true;
+      return; // pas d'écriture de scrollLeft pendant la pause
+    }
+    if (tickerState.wasPaused) {
+      // Reprise : resynchroniser depuis la position courante (défilement
+      // manuel éventuel pendant la pause, borné par le modulo en LTR).
+      tickerState.wasPaused = false;
+      tickerState.offsetPx = Math.abs(list.scrollLeft) % period;
+    }
+    tickerState.offsetPx = (tickerState.offsetPx + (TICKER_SPEED_PX_S * dt) / 1000) % period;
+    tickerApplyScroll(list, period);
+  } catch {
+    // Erreur inattendue : le ticker s'arrête silencieusement.
+    stopTickerRaf();
+  }
+}
+
+/** Démarre la boucle rAF (idempotente). */
+function startTickerRaf() {
+  if (tickerState.rafId != null) return;
+  tickerState.lastTs = null;
+  tickerState.rafId = requestAnimationFrame(tickerStep);
+}
+
+/** Arrête la boucle rAF (pagehide, bandeau masqué, reduced-motion). */
+function stopTickerRaf() {
+  if (tickerState.rafId != null) cancelAnimationFrame(tickerState.rafId);
+  tickerState.rafId = null;
+  tickerState.lastTs = null;
+}
+
+/** (Re)mesure et synchronise tout le ticker : clones, période, bouton
+ *  #ticker-toggle, boucle rAF. Appelé après chaque renderRibbon, resize,
+ *  changement de reduced-motion et retour bfcache. */
+function refreshTicker() {
+  stopTickerRaf();
+  const list = $("#scores-ribbon-list");
+  const ribbon = $("#scores-ribbon");
+  const toggle = $("#ticker-toggle");
+  if (!list || !ribbon) return;
+
+  const reduced = tickerPrefersReducedMotion();
+  const visible = !ribbon.hidden;
+
+  // Position courante et état de pause AVANT toute modification du DOM : la
+  // suppression des clones peut borner scrollLeft ; ces deux valeurs servent à
+  // le restaurer à l'identique (défilement manuel éventuel pendant une pause).
+  const scrollBefore = list.scrollLeft;
+  const pausedNow = tickerIsPaused(list);
+
+  // Retirer les clones AVANT toute mesure (scrollWidth sans clones).
+  tickerRemoveClones(list);
+
+  let overflows = false;
+  if (visible && !reduced) {
+    overflows = list.scrollWidth > list.clientWidth + 1;
+  }
+  tickerState.overflows = overflows;
+
+  // Bouton pause/reprise : visible UNIQUEMENT si la liste déborde, hors
+  // reduced-motion et bandeau visible.
+  if (toggle) {
+    toggle.hidden = !(visible && overflows && !reduced);
+    updateTickerToggleUI();
+  }
+
+  // Reduced-motion : AUCUN rAF, AUCUN clone, défilement manuel natif seul.
+  // Position scrollLeft préservée avant/après rebuild manuel (savedScrollLeft
+  // posé par renderRibbon ou par la bascule de la media query).
+  if (reduced) {
+    const saved = tickerState.savedScrollLeft != null
+      ? tickerState.savedScrollLeft
+      : scrollBefore;
+    list.scrollLeft = tickerClampScroll(list, saved);
+    tickerState.savedScrollLeft = null;
+    tickerState.period = 0;
+    return;
+  }
+  tickerState.savedScrollLeft = null; // plus utile hors reduced-motion
+
+  if (!visible || !overflows) {
+    tickerState.period = 0;
+    return;
+  }
+
+  // Boucle infinie : dupliquer les originaux une fois et mesurer la période.
+  tickerAddClones(list);
+  const period = tickerPeriod(list);
+  tickerState.period = period;
+  if (period <= 0) return;
+
+  // EN PAUSE : la boucle n'avance PAS (aucune écriture de scrollLeft dérivée
+  // d'offsetPx). La position courante est restaurée à l'identique (défilement
+  // manuel éventuel conservé). La boucle rAF CONTINUE de tourner : c'est elle
+  // qui détecte la fin de pause (survol, focus, toucher, bouton — aucun
+  // listener de reprise n'existe). wasPaused reste vrai ; à la reprise,
+  // tickerStep resynchronisera offsetPx depuis scrollLeft.
+  if (pausedNow) {
+    list.scrollLeft = tickerClampScroll(list, scrollBefore);
+    tickerState.wasPaused = true;
+    startTickerRaf();
+    return;
+  }
+
+  // Reprise depuis une pause : resynchroniser offsetPx depuis la position
+  // courante — un défilement manuel fait pendant la pause est conservé, la
+  // barre n'est jamais ramenée à une position périmée.
+  if (tickerState.wasPaused) {
+    tickerState.wasPaused = false;
+    tickerState.offsetPx = Math.abs(list.scrollLeft) % period;
+  }
+
+  // Conserver la position entre les re-rendus (normalisée modulo la nouvelle
+  // période) puis la restaurer : un refresh ne ramène jamais la barre au début.
+  // (pausedNow était faux il y a deux lignes et rien de synchrone ne change la
+  // pause : la boucle peut être démarrée sans re-vérifier.)
+  tickerState.offsetPx = tickerState.offsetPx % period;
+  tickerApplyScroll(list, period);
+  startTickerRaf();
+}
+
+/** [Ticker] aria-pressed et aria-label du bouton #ticker-toggle. Le bouton
+ *  n'est jamais recréé : le focus du clic est préservé. */
+function updateTickerToggleUI() {
+  const btn = $("#ticker-toggle");
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", tickerState.buttonPaused ? "true" : "false");
+  btn.setAttribute("aria-label",
+    tickerState.buttonPaused ? t("ticker.resume") : t("ticker.pause"));
+}
+
+/** [Ticker] Bascule la pause du bouton #ticker-toggle et la persiste en
+ *  sessionStorage (try/catch silencieux : le drapeau reste en mémoire si le
+ *  stockage est indisponible). La pause survit aux refreshs ET au rechargement. */
+function setTickerButtonPaused(paused) {
+  tickerState.buttonPaused = paused;
+  try {
+    sessionStorage.setItem(TICKER_PAUSE_KEY, paused ? "1" : "0");
+  } catch { /* stockage indisponible : pause non persistée */ }
+  updateTickerToggleUI();
+  // Note : wasPaused n'est PAS remis à false ici. Pendant la pause, tickerStep
+  // le maintient à vrai ; à la reprise (boucle déjà lancée ou relancée par
+  // refreshTicker), offsetPx est resynchronisé depuis scrollLeft : un
+  // défilement manuel fait pendant la pause est conservé.
+}
+
+/** [Ribbon] Clic sur une pastille : revenir à « Aujourd'hui », retirer les
+ *  filtres qui pourraient masquer la ligne, re-rendre, puis amener la ligne
+ *  du match au centre du viewport et lui rendre le focus. Ligne introuvable :
+ *  aucune action, aucun focus forcé ailleurs. */
+function handleRibbonMatchClick(id) {
+  if (id == null || id === "") return;
+  state.dayOffset = 0;
+  syncDaySwitchUI();
+  // Retirer les filtres qui pourraient masquer la ligne du match.
+  state.compFilter = "";
+  state.favoritesOnly = false;
+  const compSelect = $("#comp-filter");
+  if (compSelect) compSelect.value = "";
+  const favBtn = $("#fixtures-filter");
+  if (favBtn) favBtn.setAttribute("aria-pressed", "false");
+  renderFixtures();
+  renderRibbon(); // offsetPx conservé : la position du bandeau n'est pas perdue
+  // Retrouver la ligne par égalité de dataset (pas de sélecteur non échappé).
+  const row = [...document.querySelectorAll("#fixtures .match-row")]
+    .find((el) => el.dataset.matchId === String(id));
+  if (!row) return;
+  row.scrollIntoView({
+    behavior: tickerPrefersReducedMotion() ? "auto" : "smooth",
+    block: "center",
+    inline: "nearest",
+  });
+  row.focus({ preventScroll: true });
 }
 
 /* --------------------------------------------------------------------------
@@ -3442,6 +3919,7 @@ function setLanguage(lang) {
   applyStaticI18n();
   populateCompFilter(); // [Filtre compétition] options retraduites, choix conservé
   updateRefreshToggleUI(); // [Ticket 2] libellé du bouton dans la nouvelle langue
+  updateTickerToggleUI(); // [Ticker] aria-pressed/aria-label dans la nouvelle langue
   renderAuthModal(); // après applyStaticI18n : réappliquer les textes de la modale
   renderAll();
   updateFreshnessDisplay(); // mentions recalculées dans la nouvelle langue
@@ -3469,6 +3947,75 @@ function bindEvents() {
     state.compFilter = COMP_FILTER_CODES.includes(value) ? value : "";
     renderFixtures();
   });
+
+  // [Ribbon] Délégation de clic sur les pastilles du bandeau (y compris les
+  // clones) : amène la ligne du match au centre et lui rend le focus.
+  const ribbonList = $("#scores-ribbon-list");
+  if (ribbonList) {
+    ribbonList.addEventListener("click", (event) => {
+      const btn = event.target.closest(".score-pill__btn");
+      if (!btn) return;
+      handleRibbonMatchClick(btn.getAttribute("data-match-id"));
+    });
+    // [Ticker] Pause pendant le toucher manuel ; reprise au lever du doigt.
+    ribbonList.addEventListener("touchstart", () => {
+      tickerState.touchActive = true;
+    }, { passive: true });
+    const endTouch = () => { tickerState.touchActive = false; };
+    ribbonList.addEventListener("touchend", endTouch, { passive: true });
+    ribbonList.addEventListener("touchcancel", endTouch, { passive: true });
+  }
+
+  // [Ticker] Bouton pause/reprise du défilement (jamais recréé : le focus du
+  // clic est préservé). Lien défensif : le bouton peut être absent.
+  const tickerToggle = $("#ticker-toggle");
+  if (tickerToggle) {
+    tickerToggle.addEventListener("click", () => {
+      setTickerButtonPaused(!tickerState.buttonPaused);
+      if (!tickerState.buttonPaused) refreshTicker(); // relance si conditions OK
+    });
+    updateTickerToggleUI(); // libellé selon l'état restauré (init)
+  }
+
+  // [Ticker] Redimensionnement : re-mesure débouncée par rAF (position
+  // conservée, clones recréés/retirés, bouton ajusté). ResizeObserver si
+  // disponible ; re-vérification aussi quand les polices sont prêtes.
+  // L'identifiant vit dans tickerState : teardown() l'annule (pas de frame
+  // orpheline après pagehide qui relancerait la boucle).
+  const scheduleTickerRemasure = () => {
+    if (tickerState.resizeRaf != null) return;
+    tickerState.resizeRaf = requestAnimationFrame(() => {
+      tickerState.resizeRaf = null;
+      refreshTicker();
+    });
+  };
+  window.addEventListener("resize", scheduleTickerRemasure);
+  const ribbonListForObserve = $("#scores-ribbon-list");
+  if (ribbonListForObserve && typeof ResizeObserver !== "undefined") {
+    try {
+      new ResizeObserver(scheduleTickerRemasure)
+        .observe(ribbonListForObserve);
+    } catch { /* observer indisponible : le resize fenêtre suffit */ }
+  }
+  if (document.fonts?.ready && typeof document.fonts.ready.then === "function") {
+    document.fonts.ready.then(scheduleTickerRemasure).catch(() => {});
+  }
+
+  // [Ticker] prefers-reduced-motion : bascule dynamique (clones retirés/
+  // ajoutés, rAF démarré/arrêté, bouton visible/caché). addListener en repli.
+  // La position scrollLeft courante est préservée à travers la bascule.
+  if (tickerReducedMql) {
+    const onMotionChange = () => {
+      const list = $("#scores-ribbon-list");
+      if (list) tickerState.savedScrollLeft = list.scrollLeft;
+      refreshTicker();
+    };
+    if (typeof tickerReducedMql.addEventListener === "function") {
+      tickerReducedMql.addEventListener("change", onMotionChange);
+    } else if (typeof tickerReducedMql.addListener === "function") {
+      tickerReducedMql.addListener(onMotionChange);
+    }
+  }
 
   // [Ticket 2 — WCAG 2.2.2] Pause/reprise de l'actualisation automatique.
   // Lien défensif : le bouton peut être absent ; on ne le crée jamais ici.
@@ -3628,6 +4175,7 @@ function bindEvents() {
     // stockage puis rafraîchissement de l'affichage sans requête réseau.
     loadFavorites();
     onFavoritesChanged();
+    refreshTicker(); // [Ticker] relance du défilement + re-mesure au retour
   });
 
   // Onglet masqué : suspend le polling réseau ; au retour visible, chaque
@@ -3635,8 +4183,10 @@ function bindEvents() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       suspendPolling();
+      stopTickerRaf(); // [Ticker] figé tant que l'onglet est masqué
     } else {
       resumePolling();
+      refreshTicker(); // [Ticker] reprise + re-mesure à la visibilité
     }
   });
 
@@ -3661,6 +4211,11 @@ function teardown() {
   freshnessTicker = null;
   clearTimeout(matchClockTicker); // [Clock] ticker des heures de match
   matchClockTicker = null;
+  stopTickerRaf(); // [Ticker] annule le rAF du bandeau de scores
+  if (tickerState.resizeRaf != null) {
+    cancelAnimationFrame(tickerState.resizeRaf); // pas de frame orpheline post-pagehide
+    tickerState.resizeRaf = null;
+  }
   clearTimeout(timers.favoritesPush);
   timers.favoritesPush = null;
   clearAllStandingsRetries();
