@@ -37,6 +37,7 @@ class ProviderClub:
     coach_nationality: str | None = None
     tla: str | None = None
     colors: str | None = None
+    logo: str | None = None
     players: tuple[ProviderPlayer, ...] = ()
 
     @property

@@ -39,7 +39,7 @@ from typing import Any, AsyncIterator
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -258,6 +258,8 @@ async def cached_api_call(request: Request, key: str, ttl: int, endpoint: str, p
 
 def _provider_http_error(exc: ProviderError) -> HTTPException:
     """Traduit les erreurs du provider en statuts/messages français du contrat public."""
+    if type(exc) is ProviderError and "(HTTP 404)" in str(exc):
+        return HTTPException(status_code=404, detail="Ressource introuvable.")
     if isinstance(exc, ProviderRateLimited):
         return HTTPException(
             status_code=503,
@@ -1742,3 +1744,159 @@ async def provider_status(request: Request):
 
 # L'horloge de démarrage est initialisée à l'import pour les métriques de processus.
 app.state.process_started_monotonic = time.monotonic()
+
+
+# --- Clubs (/api/teams) ---
+
+TEAM_TTL = 86400
+TEAM_MATCHES_TTL = 3600
+
+
+def _safe_website_url(value: Any) -> str | None:
+    """URL de site officiel, uniquement si http(s) absolue valide."""
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(candidate)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return None
+    return candidate
+
+
+def _parse_provider_positive_int(value: Any) -> int | None:
+    """Convertit un provider_id numérique positif en int, sinon None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        candidate = value.strip()
+        if candidate.isdigit():
+            try:
+                parsed = int(candidate)
+            except ValueError:
+                return None
+            return parsed if parsed > 0 else None
+    return None
+
+
+def _normalize_provider_club(club: Any) -> dict[str, Any]:
+    """Normalise un ProviderClub vers le contrat public /api/teams."""
+    club_id = _parse_provider_positive_int(getattr(club, "provider_id", None))
+    if club_id is None:
+        club_id = 0
+    squad: list[dict[str, Any]] = []
+    for player in getattr(club, "players", ()) or ():
+        player_id = _parse_provider_positive_int(getattr(player, "provider_id", None))
+        if player_id is None:
+            continue
+        squad.append(
+            {
+                "id": player_id,
+                "name": getattr(player, "name", None),
+                "position": getattr(player, "position", None),
+                "nationality": getattr(player, "nationality", None),
+            }
+        )
+    return {
+        "id": club_id,
+        "name": getattr(club, "name", None),
+        "short_name": getattr(club, "short_name", None),
+        "logo": _safe_logo_url(getattr(club, "logo", None)),
+        "country": getattr(club, "country", None),
+        "founded": getattr(club, "founded", None),
+        "stadium": getattr(club, "stadium", None),
+        "website": _safe_website_url(getattr(club, "website", None)),
+        "coach": getattr(club, "coach", None),
+        "coach_nationality": getattr(club, "coach_nationality", None),
+        "colors": getattr(club, "colors", None),
+        "squad": squad,
+    }
+
+
+async def _load_team(
+    app: FastAPI,
+    team_id: int,
+) -> tuple[dict[str, Any], cache.CacheEntry, bool]:
+    cache_key = f"team:{team_id}"
+    provider: FootballDataProvider = app.state.provider
+
+    async def fetch_and_prepare() -> tuple[dict[str, Any], int]:
+        club = await provider.get_club(team_id)
+        if club is None:
+            return {"found": False}, TEAM_TTL
+        return {"found": True, "team": _normalize_provider_club(club)}, TEAM_TTL
+
+    entry, is_stale = await _resolve_cached_entry(app, cache_key, fetch_and_prepare)
+    value = entry.value if isinstance(entry.value, dict) else {}
+    return value, entry, is_stale
+
+
+async def _load_team_matches(
+    app: FastAPI,
+    *,
+    team_id: int,
+    start: date,
+    end: date,
+    lang: str,
+) -> tuple[list[dict[str, Any]], cache.CacheEntry, bool]:
+    cache_key = f"team:{team_id}:matches:{start}:{end}"
+    provider: FootballDataProvider = app.state.provider
+
+    async def fetch_and_prepare() -> tuple[list[dict[str, Any]], int]:
+        matches = await provider.get_team_matches(team_id, start, end)
+        normalized = [_normalize_provider_match(match) for match in matches]
+        normalized.sort(key=lambda row: row.get("timestamp") or 0)
+        return normalized, TEAM_MATCHES_TTL
+
+    entry, is_stale = await _resolve_cached_entry(app, cache_key, fetch_and_prepare)
+    raw_rows = entry.value if isinstance(entry.value, list) else []
+    rows: list[dict[str, Any]] = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        copied = dict(row)
+        copied["status_label"] = localized_status_label(
+            copied.get("status") or "", lang
+        )
+        rows.append(copied)
+    return rows, entry, is_stale
+
+
+@app.get("/api/teams/{team_id}")
+async def team_detail(
+    request: Request,
+    response: Response,
+    team_id: int = Path(..., ge=1),
+):
+    value, entry, is_stale = await _load_team(request.app, team_id)
+    _apply_cache_headers(response, entry, is_stale)
+    if not value.get("found"):
+        raise HTTPException(status_code=404, detail="Équipe introuvable.")
+    team = value.get("team")
+    return team if isinstance(team, dict) else {}
+
+
+@app.get("/api/teams/{team_id}/matches")
+async def team_matches(
+    request: Request,
+    response: Response,
+    team_id: int = Path(..., ge=1),
+    lang: str = Query("fr", pattern="^(fr|en|ar)$"),
+):
+    start = datetime.now(CASABLANCA_TZ).date()
+    end = start + timedelta(days=60)
+    rows, entry, is_stale = await _load_team_matches(
+        request.app,
+        team_id=team_id,
+        start=start,
+        end=end,
+        lang=lang,
+    )
+    _apply_cache_headers(response, entry, is_stale)
+    return rows

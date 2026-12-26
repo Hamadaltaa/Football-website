@@ -399,6 +399,22 @@ class FootballDataProvider:
         payload = await self._fetch_teams(competition_id)
         return self._parse_clubs(payload, competition_code)
 
+    async def get_club(self, team_id: int) -> ProviderClub | None:
+        """Club normalisé pour un identifiant d'équipe football-data.org."""
+        club_id = _parse_positive_int(team_id)
+        if club_id is None:
+            raise ValueError(f"Identifiant d'équipe invalide: {team_id!r}")
+        try:
+            payload = await self._get(f"/teams/{club_id}")
+        except ProviderError as exc:
+            if "(HTTP 404)" in str(exc):
+                return None
+            raise
+        # football-data.org renvoie l'objet équipe directement à la racine
+        # (sans enveloppe "teams") ; on réutilise le parsing des clubs.
+        clubs = self._parse_clubs({"teams": [payload]}, "team")
+        return clubs[0] if clubs else None
+
     async def get_matches(
         self,
         competition_codes: list[str],
@@ -429,6 +445,52 @@ class FootballDataProvider:
             "competitions": ",".join(str(competition_id) for competition_id in selected_ids),
         }
         payload = await self._get("/matches", params)
+
+        raw_matches = payload.get("matches")
+        if not isinstance(raw_matches, list):
+            raw_matches = []
+
+        matches: list[ProviderMatch] = []
+        for item in raw_matches:
+            if not isinstance(item, dict):
+                logger.warning("Match ignoré (entrée non objet)")
+                continue
+            competition = _as_dict(item.get("competition"))
+            competition_code = self._CODE_BY_ID.get(competition.get("id"))
+            if competition_code is None:
+                logger.warning(
+                    "Match ignoré (compétition non prise en charge) competition_id=%s",
+                    competition.get("id"),
+                )
+                continue
+            raw_utc_date = item.get("utcDate")
+            utc_date = raw_utc_date.strip() if isinstance(raw_utc_date, str) else ""
+            if not utc_date:
+                logger.debug("Match ignoré (date UTC absente, non textuelle ou vide)")
+                continue
+            matches.append(self._parse_match(item, competition_code, utc_date))
+
+        matches.sort(key=lambda match: _utc_date_to_timestamp(match.utc_date) or 0)
+        return matches
+
+    async def get_team_matches(
+        self,
+        team_id: int,
+        date_from: date,
+        date_to: date,
+    ) -> list[ProviderMatch]:
+        """Matchs normalisés d'une équipe sur une fenêtre de dates inclusive."""
+        club_id = _parse_positive_int(team_id)
+        if club_id is None:
+            raise ValueError(f"Identifiant d'équipe invalide: {team_id!r}")
+
+        params = {
+            "dateFrom": date_from.isoformat(),
+            # Même sémantique que get_matches : la borne dateTo de l'API est
+            # exclusive, on envoie donc date_to + 1 jour pour inclure date_to.
+            "dateTo": (date_to + timedelta(days=1)).isoformat(),
+        }
+        payload = await self._get(f"/teams/{club_id}/matches", params)
 
         raw_matches = payload.get("matches")
         if not isinstance(raw_matches, list):
@@ -804,6 +866,7 @@ class FootballDataProvider:
                     colors=_clean_text(
                         raw_team.get("clubColors"), _CLUB_LIMITS["colors"]
                     ),
+                    logo=_safe_logo_url(raw_team.get("crest")),
                     players=players,
                 )
             )
