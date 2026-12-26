@@ -937,24 +937,33 @@ async function restoreAuthSession() {
 /** [3] Statuts distincts, plus de confusion cancelled/abandoned/suspended/postponed. */
 const STATUS_ALIASES = {
   live: [
-    "live", "en direct", "مباشر", "in play", "inplay", "playing",
+    "live", "en direct", "مباشر", "in play", "inplay", "in_play", "playing",
     "1h", "2h", "et", "p", "first half", "second half",
     "1re mi-temps", "2e mi-temps", "الشوط الأول", "الشوط الثاني",
+    // [Statuts] Libellés backend FR/AR (IN_PLAY) manquants.
+    "en cours", "جاري",
   ],
   ht: [
     "ht", "half-time", "half time", "halftime", "mi-temps", "mi temps",
     "bt", "break time", "استراحة", "استراحة الوقت الإضافي",
+    // [Statuts] Libellés backend FR/EN/AR (PAUSED/HT/BT) manquants.
+    // « متوقف مؤقتاً » (ht) ≠ « متوقفة مؤقتاً » (interrupted).
+    "paused", "en pause", "متوقف مؤقتاً",
   ],
   ft: [
     "ft", "full-time", "full time", "fulltime", "finished",
     "termine", "انتهت",
     "aet", "after extra time", "termine apres prolongations",
     "انتهت بعد الوقت الإضافي",
+    // [Statuts] Forme AR exacte du backend (انتهى, alef maksura) : la
+    // variante « انتهت » (ta marbuta) ci-dessus ne la couvre pas.
+    "انتهى بعد الوقت الإضافي",
     "pen", "after penalties", "termine aux tirs au but",
     "انتهت بركلات الترجيح",
+    "انتهى بركلات الترجيح",
   ],
   scheduled: [
-    "scheduled", "a venir", "upcoming", "not started",
+    "scheduled", "a venir", "upcoming", "not started", "not_started",
     "قادمة", "ns", "tbd", "a determiner", "لم تبدأ", "يحدد لاحقا",
     "timed", "programme", "مجدول",
   ],
@@ -976,11 +985,16 @@ const STATUS_ALIASES = {
 };
 
 function normalizeStatusText(text) {
+  // [Statuts] Underscores/tirets des codes backend (IN_PLAY, NOT_STARTED)
+  // deviennent des espaces : la forme normalisée rejoint les alias existants
+  // (« in play », « not started »). Alias ET saisie passent par la MÊME
+  // fonction : les alias à tiret (half-time, mi-temps) conservent leurs
+  // variantes espacées déjà listées, aucun alias existant n'est perdu.
   return String(text ?? "")
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\s+/g, " ")
+    .replace(/[\s_-]+/g, " ")
     .trim();
 }
 
@@ -1985,6 +1999,39 @@ function scoreMarkup(match) {
   return `<span class="${isLive ? "is-live" : isFt ? "is-ft" : ""}">${esc(value)}${pens}</span>`;
 }
 
+/** [Clock] Valeur interne de la clock d'un match live/ht : { text, isMinute }.
+ *  isMinute = true → valeur numérique (minute fournisseur ou « ≈ …' ») à
+ *  isoler en LTR ; isMinute = false → libellé traduit (ht, live sans minute).
+ *  Autre statut → chaîne vide (jamais rendue dans la clock). */
+function matchClockParts(match) {
+  if (match.status === "ht") return { text: t("status.ht"), isMinute: false };
+  if (match.status !== "live") return { text: "", isMinute: false };
+  // Minute fournisseur : chaîne telle quelle, suffixe d'apostrophe.
+  if (match.minute != null) return { text: `${match.minute}'`, isMinute: true };
+  // Sans minute : minutes écoulées depuis le coup d'envoi (kickoff).
+  const ts = Date.parse(match.kickoff ?? "");
+  if (!Number.isFinite(ts)) return { text: t("status.live"), isMinute: false };
+  const m = Math.floor((Date.now() - ts) / 60000);
+  if (m < 1) return { text: t("status.live"), isMinute: false }; // absent/future
+  if (m <= 45) return { text: `≈ ${m}'`, isMinute: true };
+  if (m <= 62) return { text: t("status.live"), isMinute: false }; // pause, pas de minute
+  if (m <= 106) return { text: `≈ ${Math.min(m - 17, 90)}'`, isMinute: true };
+  return { text: "≈ 90+'", isMinute: true }; // prolongation au-delà de 90'
+}
+
+/** [Clock] Valeur texte brute de la clock (non échappée) ; "" hors live/ht. */
+function matchClockText(match) {
+  return matchClockParts(match).text;
+}
+
+/** [Clock] Markup de la clock : minutes dans un isolat LTR <bdi dir="ltr">,
+ *  libellés traduits simplement échappés. Aucune autre injection HTML. */
+function matchClockMarkup(match) {
+  const { text, isMinute } = matchClockParts(match);
+  if (!text) return "";
+  return isMinute ? `<bdi dir="ltr">${esc(text)}</bdi>` : esc(text);
+}
+
 function matchRowMarkup(match) {
   // L'étoile reste DANS la cellule d'équipe : .match-row est une grille à
   // 7 colonnes fixes, aucun enfant direct ne doit y être ajouté.
@@ -2009,11 +2056,22 @@ function matchRowMarkup(match) {
   // vide — ni statusMarkup ni bouton calendrier. Les autres statuts gardent
   // l'heure dans .match-row__info et statusMarkup() dans .match-row__status.
   const upcomingNoScore = match.status === "scheduled" && !match.score;
-  const infoContent = upcomingNoScore ? "" : esc(match.time || "–");
+  // [Clock] Heure du coup d'envoi masquée pour les statuts live/ht/ft/
+  // suspended/interrupted (l'heure n'a plus de sens ; pour live/ht la clock
+  // prend la place dans la cellule centrale .match-row__score).
+  const noTimeStatuses = ["live", "ht", "ft", "suspended", "interrupted"];
+  const infoContent = upcomingNoScore || noTimeStatuses.includes(match.status)
+    ? ""
+    : esc(match.time || "–");
+  // [Clock] live/ht : score + clock (data-match-id pour le tick 30 s),
+  // .match-row__status vide. Autres statuts : comportement inchangé.
+  const isClockRow = match.status === "live" || match.status === "ht";
   const scoreContent = upcomingNoScore
     ? `<bdi dir="ltr" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi>`
-    : scoreMarkup(match);
-  const statusContent = upcomingNoScore ? "" : statusMarkup(match);
+    : isClockRow
+      ? `<span class="match-row__center">${scoreMarkup(match)}<span class="match-row__clock" data-match-id="${esc(match.id)}">${matchClockMarkup(match)}</span></span>`
+      : scoreMarkup(match);
+  const statusContent = upcomingNoScore || isClockRow ? "" : statusMarkup(match);
   // [Fiche équipe] UN SEUL lien (logo + nom) par club via teamLinkMarkup() ;
   // les boutons étoile restent HORS du lien. Le nom n'est annoncé qu'une fois
   // (le logo est décoratif : alt="" et repli aria-hidden). Aucun enfant direct
@@ -2030,6 +2088,46 @@ function matchRowMarkup(match) {
       <div class="match-row__team match-row__team--away">${awayLink} ${awayStar}</div>
       <div class="match-row__status">${statusContent}</div>
     </div>`;
+}
+
+/** [Clock] Ticker local (30 s, aucune requête réseau) : met à jour UNIQUEMENT
+ *  le texte des .match-row__clock[data-match-id] présents dans le DOM — pas de
+ *  re-render de la liste (le focus clavier est préservé). Chaîne de
+ *  setTimeout, jamais setInterval. Élément ou match introuvable : ignoré. */
+let matchClockTicker = null;
+
+function tickMatchClocks() {
+  document.querySelectorAll(".match-row__clock[data-match-id]").forEach((node) => {
+    const match = findFixtureMatchById(node.dataset.matchId);
+    if (!match || (match.status !== "live" && match.status !== "ht")) return;
+    const { text, isMinute } = matchClockParts(match);
+    if (!text) return;
+    if (isMinute) {
+      // Minutes dans un isolat LTR : on met à jour le <bdi> existant, ou on
+      // le crée (en vidant la clock) s'il est absent — ex. libellé précédent.
+      let bdi = node.querySelector('bdi[dir="ltr"]');
+      if (!bdi) {
+        node.textContent = "";
+        bdi = document.createElement("bdi");
+        bdi.setAttribute("dir", "ltr");
+        node.appendChild(bdi);
+      }
+      if (bdi.textContent !== text) bdi.textContent = text;
+    } else if (node.textContent !== text) {
+      // Libellé (ht, live sans minute) : texte direct de la clock.
+      node.textContent = text;
+    }
+  });
+}
+
+function startMatchClockTicker() {
+  clearTimeout(matchClockTicker);
+  const tick = () => {
+    matchClockTicker = null;
+    tickMatchClocks();
+    matchClockTicker = setTimeout(tick, 30000);
+  };
+  matchClockTicker = setTimeout(tick, 30000);
 }
 
 /** [ICS] Timestamp exploitable d'un kickoff (row.date brut) : renvoie le
@@ -3535,6 +3633,8 @@ function teardown() {
   }
   clearTimeout(freshnessTicker);
   freshnessTicker = null;
+  clearTimeout(matchClockTicker); // [Clock] ticker des heures de match
+  matchClockTicker = null;
   clearTimeout(timers.favoritesPush);
   timers.favoritesPush = null;
   clearAllStandingsRetries();
@@ -3587,6 +3687,9 @@ async function init() {
   // Ticker local de fraîcheur (30 s, aucune requête) : démarré dès le
   // chargement initial ; idempotent (clearTimeout préalable).
   startFreshnessTicker();
+  // [Clock] Ticker local des heures de match (30 s, aucune requête) : ne
+  // re-render pas la liste, met à jour le texte des .match-row__clock seules.
+  startMatchClockTicker();
 
   // [M1] Rien sur l'état (favoris, utilisateur) : uniquement la config, les
   // traductions et verify (qui lit state par fermeture lexicale).
