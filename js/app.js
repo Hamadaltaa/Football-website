@@ -90,6 +90,7 @@ const I18N = {
     "fixtures.viewStandings": "Voir le classement",
     "fixtures.regionAria": "Rencontres par jour",
     "fixtures.addCalendar": "Ajouter {home} - {away} au calendrier",
+    "fixtures.viewMatch": "Voir le match {home} - {away}",
     "standings.empty": "Classement indisponible.",
     "standings.season": "Saison",
     "freshness.updated": "Mis à jour {relative}",
@@ -201,6 +202,7 @@ const I18N = {
     "fixtures.viewStandings": "View table",
     "fixtures.regionAria": "Fixtures by day",
     "fixtures.addCalendar": "Add {home} - {away} to calendar",
+    "fixtures.viewMatch": "View match {home} - {away}",
     "standings.empty": "Standings unavailable.",
     "standings.season": "Season",
     "freshness.updated": "Updated {relative}",
@@ -310,6 +312,7 @@ const I18N = {
     "fixtures.viewStandings": "عرض الترتيب",
     "fixtures.regionAria": "المباريات حسب اليوم",
     "fixtures.addCalendar": "إضافة {home} - {away} إلى التقويم",
+    "fixtures.viewMatch": "عرض المباراة {home} - {away}",
     "standings.empty": "الترتيب غير متاح.",
     "standings.season": "الموسم",
     "freshness.updated": "آخر تحديث {relative}",
@@ -1542,6 +1545,32 @@ function teamLinkMarkup(teamId, innerMarkup) {
   return `<a class="team-link" href="${esc(href)}">${innerMarkup}</a>`;
 }
 
+/** [Fiche match] Valide un id de match : entier numérique OU chaîne de
+ *  chiffres uniquement (mêmes règles que ?id= dans match.js : "", "12abc",
+ *  "1e3", "1.5", " 12", "-1", 0, null, undefined, booléens et NaN refusés).
+ *  Renvoie l'entier sûr strictement positif, sinon null. Accepte aussi bien
+ *  match.id numérique que sa forme chaîne (ex. "123"). */
+function validMatchId(value) {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** [Fiche match] Lien vers la fiche du match :
+ *  match.html?id=<id>&lang=<langue active>. id absent/invalide
+ *  (validMatchId → null) → null : AUCUN lien n'est rendu (liste des matchs
+ *  ET bandeau conservent leur affichage actuel). La langue suit state.lang :
+ *  setLanguage() appelle renderAll(), les liens sont donc reconstruits à
+ *  chaque changement de langue. */
+function matchHref(rawId) {
+  const id = validMatchId(rawId);
+  if (id === null) return null;
+  return `match.html?id=${id}&lang=${encodeURIComponent(state.lang)}`;
+}
+
 /** Valide un nom d'équipe : 1 à 80 caractères après trim. */
 function validTeamName(value) {
   const trimmed = String(value ?? "").trim();
@@ -2314,13 +2343,37 @@ function matchRowMarkup(match) {
   const spoilerBtn = state.settings?.spoiler === true && matchHasHiddenScore(match)
     ? spoilerButtonMarkup(match)
     : "";
+  // [Fiche match] id valide → la ligne devient cliquable (data-match-href +
+  // curseur en style inline, aucun CSS ajouté) et le score/heure est un vrai
+  // lien vers match.html?id=<id>&lang=<langue>. id invalide → rendu
+  // strictement identique à l'actuel (aucun data-match-href, aucun lien,
+  // aucune classe match-link, aucun curseur). data-match-id, tabindex="-1",
+  // les 5 cellules et la grille sont inchangés.
+  const matchUrl = matchHref(match.id);
+  const rowLinkAttrs = matchUrl !== null
+    ? ` data-match-href="${esc(matchUrl)}" style="cursor:pointer"`
+    : "";
+  // [Fiche match] Nom accessible du lien : équipes uniquement — JAMAIS de
+  // score (clé fixtures.viewMatch avec {home}/{away}).
+  const viewMatchAria = matchUrl !== null
+    ? esc(t("fixtures.viewMatch", { home: match.home.name, away: match.away.name }))
+    : "";
+  // [Fiche match] Enveloppe le contenu central dans <a class="match-link"> —
+  // dans la cellule .match-row__score existante (aucun enfant direct ajouté
+  // à .match-row, layout inchangé). Anti-spoiler actif : AUCUN lien autour
+  // du contenu masqué — le bouton [data-action="spoiler-reveal"] reste un
+  // bouton simple, sans lien imbriqué. Un match scheduled sans score garde
+  // son heure en lien même avec le réglage spoiler actif (rien à masquer).
+  const matchLink = (innerHTML) => (matchUrl !== null
+    ? `<a class="match-link" href="${esc(matchUrl)}" aria-label="${viewMatchAria}">${innerHTML}</a>`
+    : innerHTML);
   const scoreContent = upcomingNoScore
-    ? `<bdi dir="ltr" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi>`
+    ? matchLink(`<bdi dir="ltr" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi>`)
     : isClockRow
-      ? `<span class="match-row__center">${scoreHidden ? spoilerHiddenScoreMarkup() : scoreMarkup(match)}<span class="match-row__clock" data-match-id="${esc(match.id)}">${matchClockMarkup(match)}</span>${spoilerBtn}</span>`
+      ? `<span class="match-row__center">${scoreHidden ? spoilerHiddenScoreMarkup() : matchLink(scoreMarkup(match))}<span class="match-row__clock" data-match-id="${esc(match.id)}">${matchClockMarkup(match)}</span>${spoilerBtn}</span>`
       : scoreHidden
         ? `${spoilerHiddenScoreMarkup()}${spoilerBtn}`
-        : scoreMarkup(match);
+        : matchLink(scoreMarkup(match));
   const statusContent = upcomingNoScore || isClockRow ? "" : statusMarkup(match);
   // [Fiche équipe] UN SEUL lien (logo + nom) par club via teamLinkMarkup() ;
   // les boutons étoile restent HORS du lien. Le nom n'est annoncé qu'une fois
@@ -2331,7 +2384,7 @@ function matchRowMarkup(match) {
   const awayLink = teamLinkMarkup(match.awayId,
     `<span class="match-row__team-name">${esc(match.away.name)}</span> ${awayLogo}`);
   return `
-    <div class="match-row" data-match-id="${esc(match.id)}" tabindex="-1">
+    <div class="match-row" data-match-id="${esc(match.id)}"${rowLinkAttrs} tabindex="-1">
       <div class="match-row__info">${infoContent}</div>
       <div class="match-row__team match-row__team--home">${homeStar} ${homeLink}</div>
       <div class="match-row__score">${scoreContent}</div>
@@ -2744,30 +2797,49 @@ function ribbonAriaLabel(m) {
   return label;
 }
 
-/** [Ribbon] Markup d'une pastille du bandeau : <li class="score-pill"> avec un
- *  bouton .score-pill__btn (data-match-id + aria-label complet). Toutes les
- *  données passent par esc() ; classes CSS existantes uniquement. */
+/** [Ribbon] Markup d'une pastille du bandeau : <li class="score-pill"> avec
+ *  un .score-pill__btn — lien <a> vers match.html?id=<id>&lang=<langue> si
+ *  l'id du match est valide, bouton sinon (data-match-id + aria-label complet
+ *  dans les deux cas). Toutes les données passent par esc() ; classes CSS
+ *  existantes uniquement (+ style inline minimal sur le lien). */
 function ribbonPillMarkup(m) {
   const center = ribbonCenterParts(m);
   const status = ribbonStatusParts(m);
   const aria = ribbonAriaLabel(m);
   const ftClass = m.status === "ft" ? " score-pill__status--ft" : "";
-  // [Spoiler] Bouton de révélation/masquage : FRÈRE du bouton
-  // .score-pill__btn (jamais imbriqué). Les clones du ticker dupliquent le
-  // <li> entier ; la délégation de clic sur #scores-ribbon-list gère
-  // data-action="spoiler-reveal" sans déclencher handleRibbonMatchClick.
+  // [Fiche match] id valide → la pastille devient un vrai lien (navigation
+  // native du <a>) ; id invalide → le <button> actuel est conservé tel quel,
+  // sans lien ni data-match-href. data-match-id et l'aria-label
+  // ribbonAriaLabel(m) sont conservés dans les deux cas : renderRibbon /
+  // refreshTicker retrouvent ainsi la pastille ciblée par le focus.
+  const matchUrl = matchHref(m.id);
+  // [Spoiler] Bouton de révélation/masquage : FRÈRE de la pastille (jamais
+  // imbriqué dans le lien). Les clones du ticker dupliquent le <li> entier ;
+  // le clic sur data-action="spoiler-reveal" est géré par la délégation de
+  // clic document, sans navigation de pastille.
   const spoilerBtn = state.settings?.spoiler === true && matchHasHiddenScore(m)
     ? spoilerButtonMarkup(m)
     : "";
-  return `
-    <li class="score-pill">
-      <button type="button" class="score-pill__btn"
-        data-match-id="${esc(m.id)}" aria-label="${esc(aria)}">
+  // [Fiche match] Les 4 spans internes sont inchangés ; le <a> porte les
+  // classes score-pill__btn + match-link et un style inline minimal qui
+  // neutralise l'apparence de lien (le CSS de .score-pill__btn ne le fait
+  // pas) — aucun fichier CSS modifié.
+  const pillInner = `
         <span class="score-pill__team">${esc(m.home?.short)}</span>
         <span class="score-pill__score">${center.html}</span>
         <span class="score-pill__team">${esc(m.away?.short)}</span>
-        <span class="score-pill__status${ftClass}">${status.html}</span>
-      </button>
+        <span class="score-pill__status${ftClass}">${status.html}</span>`;
+  const pill = matchUrl !== null
+    ? `<a class="score-pill__btn match-link" href="${esc(matchUrl)}"
+        data-match-id="${esc(m.id)}" aria-label="${esc(aria)}"
+        style="text-decoration:none;color:inherit">${pillInner}
+      </a>`
+    : `<button type="button" class="score-pill__btn"
+        data-match-id="${esc(m.id)}" aria-label="${esc(aria)}">${pillInner}
+      </button>`;
+  return `
+    <li class="score-pill">
+      ${pill}
       ${spoilerBtn}
     </li>`;
 }
@@ -3199,35 +3271,6 @@ function setTickerButtonPaused(paused) {
   // le maintient à vrai ; à la reprise (boucle déjà lancée ou relancée par
   // refreshTicker), offsetPx est resynchronisé depuis scrollLeft : un
   // défilement manuel fait pendant la pause est conservé.
-}
-
-/** [Ribbon] Clic sur une pastille : revenir à « Aujourd'hui », retirer les
- *  filtres qui pourraient masquer la ligne, re-rendre, puis amener la ligne
- *  du match au centre du viewport et lui rendre le focus. Ligne introuvable :
- *  aucune action, aucun focus forcé ailleurs. */
-function handleRibbonMatchClick(id) {
-  if (id == null || id === "") return;
-  state.dayOffset = 0;
-  syncDaySwitchUI();
-  // Retirer les filtres qui pourraient masquer la ligne du match.
-  state.compFilter = "";
-  state.favoritesOnly = false;
-  const compSelect = $("#comp-filter");
-  if (compSelect) compSelect.value = "";
-  const favBtn = $("#fixtures-filter");
-  if (favBtn) favBtn.setAttribute("aria-pressed", "false");
-  renderFixtures();
-  renderRibbon(); // offsetPx conservé : la position du bandeau n'est pas perdue
-  // Retrouver la ligne par égalité de dataset (pas de sélecteur non échappé).
-  const row = [...document.querySelectorAll("#fixtures .match-row")]
-    .find((el) => el.dataset.matchId === String(id));
-  if (!row) return;
-  row.scrollIntoView({
-    behavior: tickerPrefersReducedMotion() ? "auto" : "smooth",
-    block: "center",
-    inline: "nearest",
-  });
-  row.focus({ preventScroll: true });
 }
 
 /* --------------------------------------------------------------------------
@@ -4399,20 +4442,15 @@ function bindEvents() {
     renderFixtures();
   });
 
-  // [Ribbon] Délégation de clic sur les pastilles du bandeau (y compris les
-  // clones) : amène la ligne du match au centre et lui rend le focus.
+  // [Ribbon + Fiche match] Plus de délégation de clic sur les pastilles :
+  // une pastille à id valide est un <a> vers match.html?id=<id>&lang=<langue>
+  // — le clic fait la navigation native, sans JavaScript. Le bouton de
+  // révélation [data-action="spoiler-reveal"] (frère de la pastille) continue
+  // d'être traité par la délégation de clic document ; une pastille à id
+  // invalide reste un <button> sans lien : son clic ne fait rien (pas de
+  // défilement vers la liste). Écouteurs tactiles inchangés.
   const ribbonList = $("#scores-ribbon-list");
   if (ribbonList) {
-    ribbonList.addEventListener("click", (event) => {
-      // [Spoiler] Le bouton de révélation est FRÈRE de .score-pill__btn :
-      // on sort avant toute logique de pastille (handleRibbonMatchClick
-      // jamais déclenché par ce bouton) ; le clic est traité par la
-      // délégation document [data-action="spoiler-reveal"].
-      if (event.target.closest('[data-action="spoiler-reveal"]')) return;
-      const btn = event.target.closest(".score-pill__btn");
-      if (!btn) return;
-      handleRibbonMatchClick(btn.getAttribute("data-match-id"));
-    });
     // [Ticker] Pause pendant le toucher manuel ; reprise au lever du doigt.
     ribbonList.addEventListener("touchstart", () => {
       tickerState.touchActive = true;
@@ -4587,6 +4625,31 @@ function bindEvents() {
     }
     const tabButton = event.target.closest(".auth-tabs [data-auth-tab]");
     if (tabButton) switchAuthTab(tabButton.dataset.authTab);
+  });
+
+  // [Fiche match] Clic sur une ligne de match → navigation vers
+  // match.html?id=<id>&lang=<langue>. Listener SÉPARÉ : les branches
+  // data-action du listener document ci-dessus ne sont pas modifiées.
+  // Ignorés SANS preventDefault : event.defaultPrevented, bouton non
+  // primaire (event.button !== 0), clic modifié (meta/ctrl/shift/alt —
+  // ouverture d'un onglet) et clic sur un élément interactif (a, button,
+  // input, select, textarea, label, [data-action], .fav-btn) : les liens de
+  // clubs et le lien score .match-link gardent leur navigation native, les
+  // étoiles et boutons gardent leur comportement. Anti-spoiler actif : un
+  // clic sur la ligne (hors bouton œil) ouvre la fiche SANS appeler
+  // handleSpoilerReveal ni rien révéler sur l'accueil. Ligne sans
+  // data-match-href (id invalide) : aucune action.
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented) return;
+    if (event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest('a, button, input, select, textarea, label, [data-action], .fav-btn')) return;
+    const row = event.target.closest(".match-row[data-match-href]");
+    if (!row) return;
+    const href = row.getAttribute("data-match-href");
+    if (!href) return;
+    window.location.assign(href);
   });
 
   $("#auth-form")?.addEventListener("submit", handleAuthSubmit);

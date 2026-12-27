@@ -2256,3 +2256,7 @@ html[dir="rtl"] .score-pill__score,
 html[dir="rtl"] .score-pill__score bdi { direction: rtl; }
 html[dir="rtl"] .match-row__clock,
 html[dir="rtl"] .match-row__clock bdi { direction: ltr; }
+
+.match-row[data-match-href]{cursor:pointer}
+.match-link{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;color:inherit;text-decoration:none}
+.match-link:hover{text-decoration:underline}
