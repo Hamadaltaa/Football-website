@@ -73,11 +73,21 @@ ALEMBIC_DIR = ROOT / "alembic"
 BASELINE_REVISION = "0001_baseline"
 CLUBS_PLAYERS_REVISION = "0002_clubs_players"
 FLEXIBLE_REVISION = "0003_clubs_flexible"
+MATCHES_REVISION = "0004_matches"
 BASELINE_TABLES = ("users", "user_favorites")
 CLUBS_PLAYERS_TABLES = ("clubs", "club_competitions", "players")
 EXTERNAL_ID_TABLES = ("club_external_ids", "player_external_ids")
+MATCHES_TABLES = (
+    "competitions",
+    "seasons",
+    "matches",
+    "match_team_stats",
+    "match_external_ids",
+    "import_runs",
+)
 SCHEMA_0002_TABLES = BASELINE_TABLES + CLUBS_PLAYERS_TABLES
-BUSINESS_TABLES = SCHEMA_0002_TABLES + EXTERNAL_ID_TABLES
+SCHEMA_0003_TABLES = SCHEMA_0002_TABLES + EXTERNAL_ID_TABLES
+BUSINESS_TABLES = SCHEMA_0003_TABLES + MATCHES_TABLES
 
 
 # ---------------------------------------------------------------------------
@@ -182,6 +192,17 @@ def _current_revision(database_path: Path) -> str | None:
             return connection.execute(
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one_or_none()
+    finally:
+        engine.dispose()
+
+
+def _row_count(database_path: Path, table_name: str) -> int:
+    engine = create_engine(_sqlite_url(database_path))
+    try:
+        with engine.connect() as connection:
+            return connection.execute(
+                text(f"SELECT COUNT(*) FROM {table_name}")
+            ).scalar_one()
     finally:
         engine.dispose()
 
@@ -600,6 +621,265 @@ def _assert_schema_0002(database_path: Path) -> None:
         engine.dispose()
 
 
+EXPECTED_MATCHES_COLUMNS: dict[
+    str, dict[str, tuple[str, int | None, bool | None]]
+] = {
+    "competitions": {
+        "id": ("integer", None, None),
+        "code": ("string", 32, False),
+        "name": ("string", 120, False),
+        "country": ("string", 80, True),
+        "source": ("string", 50, True),
+        "extra": ("json", None, True),
+        "locked_fields": ("json", None, True),
+        "created_at": ("datetime", None, False),
+        "last_updated": ("datetime", None, False),
+    },
+    "seasons": {
+        "id": ("integer", None, None),
+        "competition_id": ("integer", None, False),
+        "start_year": ("integer", None, False),
+        "label": ("string", 100, True),
+        "source": ("string", 50, True),
+        "extra": ("json", None, True),
+        "locked_fields": ("json", None, True),
+        "created_at": ("datetime", None, False),
+        "last_updated": ("datetime", None, False),
+    },
+    "matches": {
+        "id": ("integer", None, None),
+        "season_id": ("integer", None, False),
+        "home_club_id": ("integer", None, False),
+        "away_club_id": ("integer", None, False),
+        "match_date": ("date", None, False),
+        "kickoff_utc": ("datetime", None, True),
+        "status": ("string", 32, False),
+        "home_score": ("integer", None, True),
+        "away_score": ("integer", None, True),
+        "home_ht_score": ("integer", None, True),
+        "away_ht_score": ("integer", None, True),
+        "home_penalties": ("integer", None, True),
+        "away_penalties": ("integer", None, True),
+        "matchday": ("integer", None, True),
+        "venue": ("string", 255, True),
+        "source": ("string", 50, True),
+        "extra": ("json", None, True),
+        "locked_fields": ("json", None, True),
+        "created_at": ("datetime", None, False),
+        "last_updated": ("datetime", None, False),
+    },
+    "match_team_stats": {
+        "id": ("integer", None, None),
+        "match_id": ("integer", None, False),
+        "club_id": ("integer", None, False),
+        "shots": ("integer", None, True),
+        "shots_on_target": ("integer", None, True),
+        "fouls": ("integer", None, True),
+        "corners": ("integer", None, True),
+        "yellow_cards": ("integer", None, True),
+        "red_cards": ("integer", None, True),
+        "source": ("string", 50, True),
+        "extra": ("json", None, True),
+        "locked_fields": ("json", None, True),
+        "created_at": ("datetime", None, False),
+        "last_updated": ("datetime", None, False),
+    },
+    "match_external_ids": {
+        "id": ("integer", None, None),
+        "match_id": ("integer", None, False),
+        "provider": ("string", 50, False),
+        "provider_id": ("string", 200, False),
+    },
+    "import_runs": {
+        "id": ("integer", None, None),
+        "provider": ("string", 50, False),
+        "file_name": ("string", 255, False),
+        "file_sha256": ("string", 64, False),
+        "status": ("string", 32, False),
+        "started_at": ("datetime", None, False),
+        "finished_at": ("datetime", None, True),
+        "rows_total": ("integer", None, False),
+        "rows_accepted": ("integer", None, False),
+        "rows_rejected": ("integer", None, False),
+        "report": ("json", None, True),
+    },
+}
+
+MATCHES_CHECK_CONSTRAINTS = (
+    "ck_matches_clubs_different",
+    "ck_matches_home_score_non_negative",
+    "ck_matches_away_score_non_negative",
+    "ck_matches_home_ht_score_non_negative",
+    "ck_matches_away_ht_score_non_negative",
+    "ck_matches_home_penalties_non_negative",
+    "ck_matches_away_penalties_non_negative",
+)
+
+MATCH_TEAM_STATS_CHECK_CONSTRAINTS = (
+    "ck_match_team_stats_shots_non_negative",
+    "ck_match_team_stats_shots_on_target_non_negative",
+    "ck_match_team_stats_fouls_non_negative",
+    "ck_match_team_stats_corners_non_negative",
+    "ck_match_team_stats_yellow_cards_non_negative",
+    "ck_match_team_stats_red_cards_non_negative",
+)
+
+FORBIDDEN_BETTING_PATTERN = re.compile(
+    r"(?i)(bet|odds|cote|bookmaker|wager|stake|pari)"
+)
+
+
+def _assert_named_check_in_ddl(ddl: str, constraint_name: str) -> None:
+    assert re.search(
+        rf"CONSTRAINT\s+{re.escape(constraint_name)}\s+CHECK", ddl
+    ), f"contrainte CHECK nommée {constraint_name} absente du DDL"
+
+
+def _assert_no_forbidden_columns(inspector) -> None:
+    for table_name in BUSINESS_TABLES:
+        assert FORBIDDEN_BETTING_PATTERN.search(table_name) is None, table_name
+        for column in inspector.get_columns(table_name):
+            assert FORBIDDEN_BETTING_PATTERN.search(column["name"]) is None, (
+                f"{table_name}.{column['name']} : colonne interdite (paris)"
+            )
+
+
+def _assert_matches_schema(engine, inspector) -> None:
+    """Vérifie le détail du schéma 0004 (tables compétitions/matchs/imports)."""
+
+    for table_name, expected in EXPECTED_MATCHES_COLUMNS.items():
+        _assert_table_schema(inspector, table_name, expected)
+
+    # competitions : unique nommée sur code.
+    assert ("code",) in _unique_column_sets(inspector, "competitions")
+    assert "uq_competitions_code" in _table_ddl(engine, "competitions")
+
+    # seasons : unique nommée, FK RESTRICT, pas d'index séparé sur competition_id.
+    seasons_unique = _unique_column_sets(inspector, "seasons")
+    assert ("competition_id", "start_year") in seasons_unique
+    assert "uq_seasons_competition_start_year" in _table_ddl(engine, "seasons")
+    seasons_indexes = inspector.get_indexes("seasons")
+    assert all(
+        index["column_names"] != ["competition_id"]
+        for index in seasons_indexes
+    ), "index séparé inattendu sur seasons.competition_id"
+    assert "ix_seasons_competition_id" not in {
+        index["name"] for index in seasons_indexes
+    }
+    _assert_foreign_key(
+        inspector,
+        "seasons",
+        "competition_id",
+        "competitions",
+        ondelete="RESTRICT",
+    )
+
+    # matches : index nommés, FK RESTRICT, CHECK nommées dans le DDL.
+    _assert_index(
+        inspector,
+        "matches",
+        "ix_matches_home_club_id",
+        ["home_club_id"],
+        unique=False,
+    )
+    _assert_index(
+        inspector,
+        "matches",
+        "ix_matches_away_club_id",
+        ["away_club_id"],
+        unique=False,
+    )
+    _assert_index(
+        inspector,
+        "matches",
+        "ix_matches_season_id_kickoff_utc",
+        ["season_id", "kickoff_utc"],
+        unique=False,
+    )
+    _assert_index(
+        inspector,
+        "matches",
+        "ix_matches_match_date",
+        ["match_date"],
+        unique=False,
+    )
+    _assert_foreign_key(
+        inspector, "matches", "season_id", "seasons", ondelete="RESTRICT"
+    )
+    _assert_foreign_key(
+        inspector, "matches", "home_club_id", "clubs", ondelete="RESTRICT"
+    )
+    _assert_foreign_key(
+        inspector, "matches", "away_club_id", "clubs", ondelete="RESTRICT"
+    )
+    matches_unique = _unique_column_sets(inspector, "matches")
+    assert (
+        "season_id",
+        "home_club_id",
+        "away_club_id",
+        "match_date",
+    ) in matches_unique
+    matches_ddl = _table_ddl(engine, "matches")
+    assert "uq_matches_season_clubs_date" in matches_ddl
+    for constraint_name in MATCHES_CHECK_CONSTRAINTS:
+        _assert_named_check_in_ddl(matches_ddl, constraint_name)
+
+    # match_team_stats : unique nommée, index club_id, FK CASCADE/RESTRICT,
+    # CHECK nommées dans le DDL.
+    _assert_index(
+        inspector,
+        "match_team_stats",
+        "ix_match_team_stats_club_id",
+        ["club_id"],
+        unique=False,
+    )
+    stats_unique = _unique_column_sets(inspector, "match_team_stats")
+    assert ("match_id", "club_id") in stats_unique
+    stats_ddl = _table_ddl(engine, "match_team_stats")
+    assert "uq_match_team_stats_match_club" in stats_ddl
+    _assert_foreign_key(
+        inspector,
+        "match_team_stats",
+        "match_id",
+        "matches",
+        ondelete="CASCADE",
+    )
+    _assert_foreign_key(
+        inspector,
+        "match_team_stats",
+        "club_id",
+        "clubs",
+        ondelete="RESTRICT",
+    )
+    for constraint_name in MATCH_TEAM_STATS_CHECK_CONSTRAINTS:
+        _assert_named_check_in_ddl(stats_ddl, constraint_name)
+
+    # match_external_ids : deux uniques nommées, FK CASCADE, pas d'index
+    # séparé sur match_id.
+    ext_unique = _unique_column_sets(inspector, "match_external_ids")
+    assert ("provider", "provider_id") in ext_unique
+    assert ("match_id", "provider") in ext_unique
+    ext_ddl = _table_ddl(engine, "match_external_ids")
+    assert "uq_match_external_ids_provider_provider_id" in ext_ddl
+    assert "uq_match_external_ids_match_id_provider" in ext_ddl
+    _assert_foreign_key(
+        inspector,
+        "match_external_ids",
+        "match_id",
+        "matches",
+        ondelete="CASCADE",
+    )
+    ext_indexes = inspector.get_indexes("match_external_ids")
+    assert all(
+        index["column_names"] != ["match_id"] for index in ext_indexes
+    ), "index séparé inattendu sur match_external_ids.match_id"
+    assert "ix_match_external_ids_match_id" not in {
+        index["name"] for index in ext_indexes
+    }
+
+    _assert_no_forbidden_columns(inspector)
+
+
 def _assert_expected_schema(database_path: Path) -> None:
     engine = create_engine(_sqlite_url(database_path))
     try:
@@ -607,7 +887,7 @@ def _assert_expected_schema(database_path: Path) -> None:
 
         tables = set(inspector.get_table_names())
         # Alembic ajoute sa propre table de versions : tolérée, mais rien
-        # d'autre que les sept tables métier.
+        # d'autre que les treize tables métier.
         assert tables - {"alembic_version"} == set(BUSINESS_TABLES)
 
         for model in (
@@ -618,6 +898,12 @@ def _assert_expected_schema(database_path: Path) -> None:
             db.Player,
             db.ClubExternalId,
             db.PlayerExternalId,
+            db.Competition,
+            db.Season,
+            db.Match,
+            db.MatchTeamStats,
+            db.MatchExternalId,
+            db.ImportRun,
         ):
             _assert_models_match_columns(inspector, model)
 
@@ -751,23 +1037,27 @@ def _assert_expected_schema(database_path: Path) -> None:
             "players",
             ondelete="CASCADE",
         )
+
+        # Schéma 0004 : compétitions, saisons, matchs, statistiques,
+        # identifiants externes de matchs et imports.
+        _assert_matches_schema(engine, inspector)
     finally:
         engine.dispose()
 
 
 # ---------------------------------------------------------------------------
-# 0. La tête Alembic est lue dynamiquement et correspond à 0003_clubs_flexible
+# 0. La tête Alembic est lue dynamiquement et correspond à 0004_matches
 # ---------------------------------------------------------------------------
 
 
-def test_alembic_head_is_0003_clubs_flexible():
+def test_alembic_head_is_0004_matches():
     cfg = _alembic_config()
     head = _alembic_head(cfg)
-    assert head == FLEXIBLE_REVISION
+    assert head == MATCHES_REVISION
 
 
 # ---------------------------------------------------------------------------
-# 1. Chemin complet : upgrade 0001 -> 0002 -> head
+# 1. Chemin complet : upgrade 0001 -> 0002 -> 0003 -> head
 # ---------------------------------------------------------------------------
 
 
@@ -778,7 +1068,7 @@ def test_upgrade_path_baseline_to_head_creates_expected_schema(
     _configure_migration_env(clean_db_env, database_path)
     cfg = _alembic_config()
     head = _alembic_head(cfg)
-    assert head == FLEXIBLE_REVISION
+    assert head == MATCHES_REVISION
 
     # --- 0001_baseline -----------------------------------------------------
     command.upgrade(cfg, BASELINE_REVISION)
@@ -796,7 +1086,15 @@ def test_upgrade_path_baseline_to_head_creates_expected_schema(
     assert _current_revision(database_path) == CLUBS_PLAYERS_REVISION
     _assert_schema_0002(database_path)
 
-    # --- head (0003_clubs_flexible) ----------------------------------------
+    # --- 0003_clubs_flexible ------------------------------------------------
+    command.upgrade(cfg, FLEXIBLE_REVISION)
+    assert _table_names(database_path) - {"alembic_version"} == set(
+        SCHEMA_0003_TABLES
+    )
+    assert _current_revision(database_path) == FLEXIBLE_REVISION
+    schema_0003_snapshot = _schema_snapshot(database_path, SCHEMA_0003_TABLES)
+
+    # --- head (0004_matches) ------------------------------------------------
     command.upgrade(cfg, "head")
     _assert_expected_schema(database_path)
     assert _table_names(database_path) - {"alembic_version"} == set(
@@ -805,6 +1103,10 @@ def test_upgrade_path_baseline_to_head_creates_expected_schema(
     assert _current_revision(database_path) == head
     assert (
         _schema_snapshot(database_path, BASELINE_TABLES) == baseline_snapshot
+    )
+    assert (
+        _schema_snapshot(database_path, SCHEMA_0003_TABLES)
+        == schema_0003_snapshot
     )
 
     # ``alembic check`` compare les modèles (``db.Base.metadata``) à la base
@@ -823,53 +1125,268 @@ def test_downgrade_base_removes_tables(tmp_path, clean_db_env):
     cfg = _alembic_config()
 
     command.upgrade(cfg, "head")
-    assert set(BUSINESS_TABLES) <= _table_names(database_path)
+    assert _table_names(database_path) - {"alembic_version"} == set(
+        BUSINESS_TABLES
+    )
 
     command.downgrade(cfg, "base")
 
     remaining = _table_names(database_path)
     for table in BUSINESS_TABLES:
         assert table not in remaining
+    assert remaining - {"alembic_version"} == set()
     # La table de versions Alembic subsiste, mais ne contient plus de révision.
     assert _current_revision(database_path) is None
 
 
 # ---------------------------------------------------------------------------
-# 3. downgrade -1 depuis head restaure exactement le schéma 0002
+# 3. downgrade -1 depuis head restaure exactement le schéma 0003
 # ---------------------------------------------------------------------------
 
 
-def test_downgrade_minus_one_restores_schema_0002(tmp_path, clean_db_env):
+def test_downgrade_minus_one_restores_schema_0003(tmp_path, clean_db_env):
     database_path = tmp_path / "pitchside_downgrade_minus_one.db"
     _configure_migration_env(clean_db_env, database_path)
     cfg = _alembic_config()
     head = _alembic_head(cfg)
 
-    # Référence : schéma 0002 tel que produit par la migration 0002.
-    command.upgrade(cfg, CLUBS_PLAYERS_REVISION)
-    _assert_schema_0002(database_path)
-    assert _current_revision(database_path) == CLUBS_PLAYERS_REVISION
-    snapshot_before = _schema_snapshot(database_path, SCHEMA_0002_TABLES)
+    # Référence : schéma 0003 tel que produit par la migration 0003.
+    command.upgrade(cfg, FLEXIBLE_REVISION)
+    assert _current_revision(database_path) == FLEXIBLE_REVISION
+    assert _table_names(database_path) - {"alembic_version"} == set(
+        SCHEMA_0003_TABLES
+    )
+    snapshot_before = _schema_snapshot(database_path, SCHEMA_0003_TABLES)
 
     # Passage en tête.
     command.upgrade(cfg, "head")
+    assert head == MATCHES_REVISION
     assert _current_revision(database_path) == head
     assert _table_names(database_path) - {"alembic_version"} == set(
         BUSINESS_TABLES
     )
 
-    # Retour à 0002.
+    # Retour à 0003.
     command.downgrade(cfg, "-1")
 
     remaining = _table_names(database_path)
-    assert remaining - {"alembic_version"} == set(SCHEMA_0002_TABLES)
-    for table in EXTERNAL_ID_TABLES:
+    assert remaining - {"alembic_version"} == set(SCHEMA_0003_TABLES)
+    for table in MATCHES_TABLES:
         assert table not in remaining
-    assert _current_revision(database_path) == CLUBS_PLAYERS_REVISION
-    _assert_schema_0002(database_path)
+    assert _current_revision(database_path) == FLEXIBLE_REVISION
     assert (
-        _schema_snapshot(database_path, SCHEMA_0002_TABLES) == snapshot_before
+        _schema_snapshot(database_path, SCHEMA_0003_TABLES) == snapshot_before
     )
+
+    # Le retour en 0003 laisse bien le schéma flexible (pas le schéma 0002).
+    engine = create_engine(_sqlite_url(database_path))
+    try:
+        inspector = inspect(engine)
+        clubs_columns = {
+            column["name"] for column in inspector.get_columns("clubs")
+        }
+        assert {"provider", "provider_id", "crest_url"}.isdisjoint(clubs_columns)
+        assert {
+            "tla",
+            "colors",
+            "extra",
+            "locked_fields",
+            "source",
+            "fetched_at",
+        } <= clubs_columns
+        players_columns = {
+            column["name"] for column in inspector.get_columns("players")
+        }
+        assert {"provider", "provider_id"}.isdisjoint(players_columns)
+        assert {
+            "shirt_number",
+            "extra",
+            "locked_fields",
+            "source",
+            "fetched_at",
+            "created_at",
+        } <= players_columns
+    finally:
+        engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 3bis. upgrade 0003 -> 0004 : schéma complet, contraintes nommées, DDL CHECK
+# ---------------------------------------------------------------------------
+
+
+def test_upgrade_creates_uq_matches_season_clubs_date(
+    tmp_path, clean_db_env
+):
+    database_path = tmp_path / "pitchside_uq_matches_season_clubs_date.db"
+    _configure_migration_env(clean_db_env, database_path)
+    cfg = _alembic_config()
+
+    command.upgrade(cfg, "head")
+    assert _current_revision(database_path) == MATCHES_REVISION
+
+    # Modèles et base migrée concordent : ``alembic check`` reste propre.
+    command.check(cfg)
+
+    expected_columns = (
+        "season_id",
+        "home_club_id",
+        "away_club_id",
+        "match_date",
+    )
+    engine = create_engine(_sqlite_url(database_path))
+    try:
+        inspector = inspect(engine)
+        matches_unique = _unique_column_sets(inspector, "matches")
+        assert expected_columns in matches_unique
+        # Unicité uniquement sur ces quatre colonnes, dans cet ordre.
+        assert matches_unique == {expected_columns}
+        ddl = _table_ddl(engine, "matches")
+        assert re.search(
+            r"CONSTRAINT\s+uq_matches_season_clubs_date\s+UNIQUE\s*\(\s*"
+            r"season_id\s*,\s*home_club_id\s*,\s*away_club_id\s*,\s*"
+            r"match_date\s*\)",
+            ddl,
+        ), ddl
+    finally:
+        engine.dispose()
+
+
+def test_upgrade_0003_to_0004_creates_expected_matches_schema(
+    tmp_path, clean_db_env
+):
+    database_path = tmp_path / "pitchside_upgrade_0003_0004.db"
+    _configure_migration_env(clean_db_env, database_path)
+    cfg = _alembic_config()
+
+    command.upgrade(cfg, FLEXIBLE_REVISION)
+    assert _current_revision(database_path) == FLEXIBLE_REVISION
+    assert _table_names(database_path) - {"alembic_version"} == set(
+        SCHEMA_0003_TABLES
+    )
+    snapshot_before = _schema_snapshot(database_path, SCHEMA_0003_TABLES)
+
+    command.upgrade(cfg, "head")
+    assert _current_revision(database_path) == MATCHES_REVISION
+    assert _table_names(database_path) - {"alembic_version"} == set(
+        BUSINESS_TABLES
+    )
+    # Les tables existantes de 0003 ne sont pas modifiées par 0004.
+    assert (
+        _schema_snapshot(database_path, SCHEMA_0003_TABLES) == snapshot_before
+    )
+
+    engine = create_engine(_sqlite_url(database_path))
+    try:
+        inspector = inspect(engine)
+        # Colonnes/types/nullabilité, index et uniques nommés, FK
+        # CASCADE/RESTRICT, CHECK nommées dans le DDL SQLite, absence de
+        # colonnes de paris.
+        _assert_matches_schema(engine, inspector)
+    finally:
+        engine.dispose()
+    _assert_expected_schema(database_path)
+
+
+# ---------------------------------------------------------------------------
+# 3ter. downgrade -1 refusé si AU MOINS UNE des 6 nouvelles tables contient
+#       des lignes (une table non vide par cas)
+# ---------------------------------------------------------------------------
+
+
+def _insert_minimal_row(connection, table_name: str) -> None:
+    now = "2026-01-01 00:00:00"
+    if table_name == "competitions":
+        connection.execute(
+            text(
+                "INSERT INTO competitions "
+                "(code, name, created_at, last_updated) "
+                "VALUES ('PL', 'Premier League', :now, :now)"
+            ),
+            {"now": now},
+        )
+    elif table_name == "seasons":
+        connection.execute(
+            text(
+                "INSERT INTO seasons "
+                "(competition_id, start_year, created_at, last_updated) "
+                "VALUES (1, 2026, :now, :now)"
+            ),
+            {"now": now},
+        )
+    elif table_name == "matches":
+        connection.execute(
+            text(
+                "INSERT INTO matches "
+                "(season_id, home_club_id, away_club_id, match_date, status, "
+                "created_at, last_updated) "
+                "VALUES (1, 1, 2, '2026-08-15', 'scheduled', :now, :now)"
+            ),
+            {"now": now},
+        )
+    elif table_name == "match_team_stats":
+        connection.execute(
+            text(
+                "INSERT INTO match_team_stats "
+                "(match_id, club_id, created_at, last_updated) "
+                "VALUES (1, 1, :now, :now)"
+            ),
+            {"now": now},
+        )
+    elif table_name == "match_external_ids":
+        connection.execute(
+            text(
+                "INSERT INTO match_external_ids "
+                "(match_id, provider, provider_id) "
+                "VALUES (1, 'test', 'match-1')"
+            )
+        )
+    elif table_name == "import_runs":
+        connection.execute(
+            text(
+                "INSERT INTO import_runs "
+                "(provider, file_name, file_sha256, status, started_at) "
+                "VALUES ('test', 'import.csv', :sha, 'running', :now)"
+            ),
+            {"sha": "a" * 64, "now": now},
+        )
+    else:  # pragma: no cover - garde-fou
+        raise AssertionError(f"table inconnue : {table_name}")
+
+
+@pytest.mark.parametrize("non_empty_table", MATCHES_TABLES)
+def test_downgrade_minus_one_refuses_non_empty_new_tables(
+    tmp_path, clean_db_env, non_empty_table
+):
+    database_path = tmp_path / f"pitchside_0004_non_empty_{non_empty_table}.db"
+    _configure_migration_env(clean_db_env, database_path)
+    cfg = _alembic_config()
+
+    command.upgrade(cfg, "head")
+    assert _current_revision(database_path) == MATCHES_REVISION
+
+    # La connexion SQLite brute n'active pas PRAGMA foreign_keys : on peut
+    # isoler chaque table en n'insérant une ligne que dans celle-ci.
+    engine = create_engine(_sqlite_url(database_path))
+    try:
+        with engine.begin() as connection:
+            _insert_minimal_row(connection, non_empty_table)
+    finally:
+        engine.dispose()
+
+    assert _row_count(database_path, non_empty_table) == 1
+    snapshot_before = _schema_snapshot(database_path, BUSINESS_TABLES)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        command.downgrade(cfg, "-1")
+
+    assert non_empty_table in str(exc_info.value)
+    # La base reste en 0004, intacte, avec ses 13 tables et la ligne.
+    assert _current_revision(database_path) == MATCHES_REVISION
+    remaining = _table_names(database_path)
+    assert remaining - {"alembic_version"} == set(BUSINESS_TABLES)
+    assert _schema_snapshot(database_path, BUSINESS_TABLES) == snapshot_before
+    assert _row_count(database_path, non_empty_table) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -935,14 +1452,15 @@ def test_upgrade_to_0003_refuses_non_empty_tables(
     finally:
         engine.dispose()
 
+    # Cibler explicitement 0003_clubs_flexible : "head" irait jusqu'à 0004.
     with pytest.raises(RuntimeError):
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, FLEXIBLE_REVISION)
 
     # La base reste dans un état propre et inchangé (révision 0002).
     assert _current_revision(database_path) == CLUBS_PLAYERS_REVISION
     remaining = _table_names(database_path)
     assert remaining - {"alembic_version"} == set(SCHEMA_0002_TABLES)
-    for table in EXTERNAL_ID_TABLES:
+    for table in EXTERNAL_ID_TABLES + MATCHES_TABLES:
         assert table not in remaining
 
 
@@ -1087,7 +1605,7 @@ def test_no_url_in_alembic_ini_or_logs(
     # L'upgrade a bien eu lieu malgré la capture (test non vide).
     assert set(BUSINESS_TABLES) <= _table_names(database_path)
     assert _current_revision(database_path) == head
-    assert head == FLEXIBLE_REVISION
+    assert head == MATCHES_REVISION
 
 
 # ---------------------------------------------------------------------------

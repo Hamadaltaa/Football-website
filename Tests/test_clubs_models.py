@@ -55,9 +55,21 @@ ALEMBIC_DIR = ROOT / "alembic"
 
 BASELINE_TABLES = {"users", "user_favorites"}
 SCHEMA_0002_TABLES = BASELINE_TABLES | {"clubs", "club_competitions", "players"}
-HEAD_TABLES = SCHEMA_0002_TABLES | {"club_external_ids", "player_external_ids"}
-HEAD_REVISION = "0003_clubs_flexible"
-DOWNGRADED_REVISION = "0002_clubs_players"
+SCHEMA_0003_TABLES = SCHEMA_0002_TABLES | {
+    "club_external_ids",
+    "player_external_ids",
+}
+MATCHES_TABLES = {
+    "competitions",
+    "seasons",
+    "matches",
+    "match_team_stats",
+    "match_external_ids",
+    "import_runs",
+}
+HEAD_TABLES = SCHEMA_0003_TABLES | MATCHES_TABLES
+HEAD_REVISION = "0004_matches"
+DOWNGRADED_REVISION = "0003_clubs_flexible"
 
 
 def _load_installed_alembic():
@@ -314,6 +326,12 @@ def test_crest_url_absent_from_all_tables_and_models(database):
         db.Player,
         db.ClubExternalId,
         db.PlayerExternalId,
+        db.Competition,
+        db.Season,
+        db.Match,
+        db.MatchTeamStats,
+        db.MatchExternalId,
+        db.ImportRun,
     )
     for model in models:
         column_names = {column.name for column in model.__table__.columns}
@@ -877,7 +895,7 @@ def test_club_last_updated_changes_after_update(database):
 
 
 # ---------------------------------------------------------------------------
-# 16. Alembic : check propre après head, downgrade -1 restaure le schéma 0002
+# 16. Alembic : check propre après head, downgrade -1 restaure le schéma 0003
 # ---------------------------------------------------------------------------
 
 
@@ -895,12 +913,13 @@ def test_alembic_check_and_downgrade_minus_one(alembic_database):
     engine = db.get_engine()
     inspector = sa.inspect(engine)
     tables_at_head = set(inspector.get_table_names())
-    # Après head : les 7 tables métier sont présentes.
+    # Après head : les 13 tables métier sont présentes.
     assert tables_at_head - {"alembic_version"} == HEAD_TABLES
     assert {"clubs", "club_competitions", "players", "users", "user_favorites"} <= (
         tables_at_head
     )
     assert {"club_external_ids", "player_external_ids"} <= tables_at_head
+    assert MATCHES_TABLES <= tables_at_head
     users_before = _column_snapshot(engine, "users")
     favorites_before = _column_snapshot(engine, "user_favorites")
 
@@ -912,19 +931,22 @@ def test_alembic_check_and_downgrade_minus_one(alembic_database):
     engine_after = db.get_engine()
     inspector_after = sa.inspect(engine_after)
     remaining = set(inspector_after.get_table_names())
-    assert remaining - {"alembic_version"} == SCHEMA_0002_TABLES
+    assert remaining - {"alembic_version"} == SCHEMA_0003_TABLES
 
-    # Les tables d'identifiants externes disparaissent après downgrade -1.
-    assert "club_external_ids" not in remaining
-    assert "player_external_ids" not in remaining
+    # Les 6 tables de 0004 disparaissent après downgrade -1.
+    for table in MATCHES_TABLES:
+        assert table not in remaining
 
-    # Les tables de 0001/0002 subsistent, avec l'ancien schéma 0002.
+    # Les tables de 0001/0002/0003 subsistent, avec le schéma 0003 flexible
+    # (pas le schéma 0002).
     assert {
         "clubs",
         "club_competitions",
         "players",
         "users",
         "user_favorites",
+        "club_external_ids",
+        "player_external_ids",
     } <= remaining
     assert _column_snapshot(engine_after, "users") == users_before
     assert _column_snapshot(engine_after, "user_favorites") == favorites_before
@@ -932,7 +954,7 @@ def test_alembic_check_and_downgrade_minus_one(alembic_database):
     clubs_columns = {
         column["name"] for column in inspector_after.get_columns("clubs")
     }
-    assert {"provider", "provider_id", "crest_url"} <= clubs_columns
+    assert {"provider", "provider_id", "crest_url"}.isdisjoint(clubs_columns)
     assert {
         "tla",
         "colors",
@@ -940,12 +962,12 @@ def test_alembic_check_and_downgrade_minus_one(alembic_database):
         "locked_fields",
         "source",
         "fetched_at",
-    }.isdisjoint(clubs_columns)
+    } <= clubs_columns
 
     players_columns = {
         column["name"] for column in inspector_after.get_columns("players")
     }
-    assert {"provider", "provider_id"} <= players_columns
+    assert {"provider", "provider_id"}.isdisjoint(players_columns)
     assert {
         "shirt_number",
         "extra",
@@ -953,7 +975,7 @@ def test_alembic_check_and_downgrade_minus_one(alembic_database):
         "source",
         "fetched_at",
         "created_at",
-    }.isdisjoint(players_columns)
+    } <= players_columns
 
     with engine_after.connect() as connection:
         revision = connection.execute(

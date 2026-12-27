@@ -16,15 +16,18 @@ from typing import Iterator
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
     create_engine,
     event,
     false,
+    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker, validates
@@ -244,6 +247,283 @@ class PlayerExternalId(Base):
     provider_id: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
+class Competition(Base):
+    __tablename__ = "competitions"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_competitions_code"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    country: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    locked_fields: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class Season(Base):
+    __tablename__ = "seasons"
+    __table_args__ = (
+        UniqueConstraint(
+            "competition_id",
+            "start_year",
+            name="uq_seasons_competition_start_year",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    competition_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("competitions.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    start_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    label: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    locked_fields: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class Match(Base):
+    __tablename__ = "matches"
+    __table_args__ = (
+        UniqueConstraint(
+            "season_id",
+            "home_club_id",
+            "away_club_id",
+            "match_date",
+            name="uq_matches_season_clubs_date",
+        ),
+        CheckConstraint(
+            "home_club_id <> away_club_id",
+            name="ck_matches_clubs_different",
+        ),
+        CheckConstraint("home_score >= 0", name="ck_matches_home_score_non_negative"),
+        CheckConstraint("away_score >= 0", name="ck_matches_away_score_non_negative"),
+        CheckConstraint(
+            "home_ht_score >= 0",
+            name="ck_matches_home_ht_score_non_negative",
+        ),
+        CheckConstraint(
+            "away_ht_score >= 0",
+            name="ck_matches_away_ht_score_non_negative",
+        ),
+        CheckConstraint(
+            "home_penalties >= 0",
+            name="ck_matches_home_penalties_non_negative",
+        ),
+        CheckConstraint(
+            "away_penalties >= 0",
+            name="ck_matches_away_penalties_non_negative",
+        ),
+        Index("ix_matches_season_id_kickoff_utc", "season_id", "kickoff_utc"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    season_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("seasons.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    home_club_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("clubs.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    away_club_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("clubs.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    # Date UTC du coup d'envoi ; si kickoff_utc est inconnu, date fournie par la source.
+    match_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    # Toujours en UTC.
+    kickoff_utc: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Prolongation incluse, tirs au but exclus (ceux-ci vont dans
+    # home_penalties / away_penalties).
+    home_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    away_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    home_ht_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    away_ht_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    home_penalties: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    away_penalties: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    matchday: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    venue: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    locked_fields: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class MatchTeamStats(Base):
+    __tablename__ = "match_team_stats"
+    __table_args__ = (
+        UniqueConstraint(
+            "match_id",
+            "club_id",
+            name="uq_match_team_stats_match_club",
+        ),
+        CheckConstraint(
+            "shots >= 0",
+            name="ck_match_team_stats_shots_non_negative",
+        ),
+        CheckConstraint(
+            "shots_on_target >= 0",
+            name="ck_match_team_stats_shots_on_target_non_negative",
+        ),
+        CheckConstraint(
+            "fouls >= 0",
+            name="ck_match_team_stats_fouls_non_negative",
+        ),
+        CheckConstraint(
+            "corners >= 0",
+            name="ck_match_team_stats_corners_non_negative",
+        ),
+        CheckConstraint(
+            "yellow_cards >= 0",
+            name="ck_match_team_stats_yellow_cards_non_negative",
+        ),
+        CheckConstraint(
+            "red_cards >= 0",
+            name="ck_match_team_stats_red_cards_non_negative",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    club_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("clubs.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    shots: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    shots_on_target: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fouls: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    corners: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    yellow_cards: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    red_cards: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    locked_fields: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_updated: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class MatchExternalId(Base):
+    __tablename__ = "match_external_ids"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "provider_id",
+            name="uq_match_external_ids_provider_provider_id",
+        ),
+        UniqueConstraint(
+            "match_id",
+            "provider",
+            name="uq_match_external_ids_match_id_provider",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(50), nullable=False)
+    provider_id: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
+class ImportRun(Base):
+    __tablename__ = "import_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider: Mapped[str] = mapped_column(String(50), nullable=False)
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    rows_total: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    rows_accepted: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    rows_rejected: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    report: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
 _engine_lock = threading.Lock()
 _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
@@ -390,3 +670,4 @@ def dispose_engine() -> None:
         _session_factory = None
     if engine is not None:
         engine.dispose()
+
