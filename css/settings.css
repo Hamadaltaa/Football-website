@@ -1,0 +1,760 @@
+/* ==========================================================================
+   PITCHSIDE — Vue Paramètres (#parametres)
+   Feuille dédiée (css/settings.css). Réutilise les tokens de css/style.css.
+   Sélectionnée STRICTEMENT sur .settings-*, #parametres, #btn-settings et
+   body.settings-open : aucun style existant n'est écrasé.
+   Propriétés logiques uniquement (compatible RTL) ; cibles ≥ 24×24 px ;
+   anneau de focus via le :focus-visible global (jamais retiré).
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. BASCULEMENT DE LA VUE
+   La vue remplace le contenu principal : main, footer et bandeau sont masqués.
+   L'attribut hidden de #scores-ribbon n'est JAMAIS touché (pilote par app.js).
+   -------------------------------------------------------------------------- */
+body.settings-open main,
+body.settings-open .site-footer,
+body.settings-open .scores-ribbon {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   2. BOUTON ENGRENAGE (en-tête) — cohérent avec .lang-switch (~38 px)
+   -------------------------------------------------------------------------- */
+.settings-gear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 38px;
+  block-size: 38px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-sm);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition:
+    border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    background var(--dur) var(--ease);
+}
+
+.settings-gear:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: rgba(139, 255, 101, 0.06);
+}
+
+.settings-gear__icon {
+  flex: none;
+  opacity: 0.92;
+}
+
+/* --------------------------------------------------------------------------
+   3. STRUCTURE DE LA VUE
+   -------------------------------------------------------------------------- */
+.settings-view {
+  min-width: 0;
+  padding-block: var(--sp-6) var(--sp-9);
+}
+
+.settings-view__inner {
+  min-width: 0;
+}
+
+.settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-block-end: var(--sp-6);
+}
+
+.settings-back {
+  gap: var(--sp-2);
+  min-height: 44px;
+}
+
+/* Icône retour : flèche horizontale mirrorée sous RTL. */
+.settings-back__icon {
+  flex: none;
+}
+
+[dir="rtl"] .settings-back__icon {
+  transform: scaleX(-1);
+}
+
+.settings-title {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-2xl);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink-strong);
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
+   4. APERÇU (ligne de match factice)
+   -------------------------------------------------------------------------- */
+.settings-preview {
+  min-width: 0;
+  margin-block-end: var(--sp-6);
+  padding: var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.settings-preview__title {
+  margin: 0 0 var(--sp-4);
+  color: var(--ink-3);
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.settings-preview__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3) var(--sp-4);
+  min-width: 0;
+}
+
+.settings-preview__team {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: #dce3ef;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.settings-preview__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-preview__badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 7px;
+  background: var(--surface-3);
+  color: var(--brand);
+  font-family: var(--font-display);
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.settings-preview__score {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding-inline: var(--sp-3);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.settings-preview__score.is-spoiler {
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  direction: inherit;
+  unicode-bidi: isolate;
+}
+
+.settings-preview__status {
+  margin: var(--sp-4) 0 0;
+  color: var(--ink-3);
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-align: center;
+}
+
+/* --------------------------------------------------------------------------
+   5. GRILLE RESPONSIVE + CARTES
+   1 colonne à 320 px, jusqu'à 3 colonnes au large ; zéro débordement.
+   -------------------------------------------------------------------------- */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--sp-5);
+  align-items: start;
+  min-width: 0;
+}
+
+.settings-card {
+  min-width: 0;
+  padding: var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.settings-card__title {
+  margin: 0 0 var(--sp-5);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.settings-subtitle {
+  margin: var(--sp-6) 0 var(--sp-3);
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
+   6. CHAMPS (recherche club)
+   -------------------------------------------------------------------------- */
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin-block-end: var(--sp-3);
+}
+
+.settings-field__label {
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.settings-input {
+  inline-size: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-strong);
+  font: inherit;
+  font-size: 1rem; /* ≥ 16px : évite le zoom auto iOS */
+  transition: border-color var(--dur) var(--ease);
+}
+
+.settings-input:focus {
+  border-color: var(--brand);
+}
+
+/* --------------------------------------------------------------------------
+   7. MESSAGES D'ÉTAT / VIDE / RÉESSAYER
+   -------------------------------------------------------------------------- */
+.settings-status {
+  min-width: 0;
+  margin: 0 0 var(--sp-3);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.settings-status:empty {
+  margin: 0;
+}
+
+.settings-empty {
+  margin: 0 0 var(--sp-3);
+  padding-block: var(--sp-3);
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.settings-retry {
+  min-height: 40px;
+  margin-block-end: var(--sp-3);
+}
+
+/* --------------------------------------------------------------------------
+   8. LISTES (clubs, favoris, compétitions)
+   -------------------------------------------------------------------------- */
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-club {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.012);
+}
+
+.settings-club__name {
+  flex: 1;
+  min-width: 0;
+  color: #dce3ef;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settings-club__action {
+  flex: none;
+  min-height: 36px;
+  padding-inline: var(--sp-3);
+  font-size: var(--fs-xs);
+}
+
+/* Compétition : nom + deux flèches (↑ ↓), cibles ≥ 24×24 px. */
+.settings-comp {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.012);
+}
+
+.settings-comp__name {
+  flex: 1;
+  min-width: 0;
+  color: #dce3ef;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settings-comp__move {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--fs-md);
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.settings-comp__move:hover:not(:disabled) {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+.settings-comp__move:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------------------
+   9. LOGOS / REPLI INITIALES (aucune marque ajoutée ; https uniquement)
+   -------------------------------------------------------------------------- */
+.settings-crest {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 32px;
+  block-size: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+
+.settings-crest__fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  block-size: 100%;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+}
+
+.settings-crest__img {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
+/* --------------------------------------------------------------------------
+   10. INTERRUPTEURS (role="switch") — piste + curseur
+   -------------------------------------------------------------------------- */
+.settings-switch {
+  min-width: 0;
+  margin-block: var(--sp-4);
+}
+
+.settings-switch__button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  inline-size: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease);
+}
+
+.settings-switch__button:hover {
+  border-color: var(--line-strong);
+}
+
+.settings-switch__label {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.settings-switch__track {
+  position: relative;
+  flex: none;
+  inline-size: 46px;
+  block-size: 26px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  transition: background var(--dur) var(--ease);
+}
+
+.settings-switch__thumb {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 50%;
+  background: #fff;
+  /* Décalage « activé » piloté par une variable : miroir automatique en RTL. */
+  --switch-on-shift: 20px;
+  transform: translateX(var(--switch-shift, 0px));
+  transition: transform var(--dur) var(--ease);
+}
+
+[dir="rtl"] .settings-switch__thumb {
+  --switch-on-shift: -20px;
+}
+
+.settings-switch__button[aria-checked="true"] .settings-switch__track {
+  background: var(--brand);
+}
+
+.settings-switch__button[aria-checked="true"] .settings-switch__thumb {
+  --switch-shift: var(--switch-on-shift, 20px);
+}
+
+.settings-switch__desc {
+  margin: var(--sp-2) 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
+   11. RADIO « CHIPS » SEGMENTÉES (vitesse + langue)
+   Input natif masqué mais focusable ; anneau de focus visible sur le label.
+   -------------------------------------------------------------------------- */
+.settings-fieldset {
+  min-width: 0;
+  margin: var(--sp-5) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-legend {
+  margin-block-end: var(--sp-3);
+  padding: 0;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 800;
+}
+
+.settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.settings-chip {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.settings-chip input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.settings-chip__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding-inline: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    color var(--dur) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.settings-chip input:checked + .settings-chip__label {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+/* Focus clavier sur l'input masqué → anneau visible sur le label. */
+.settings-chip input:focus-visible + .settings-chip__label {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Fieldset vitesse désactivé quand le ticker est éteint. */
+.settings-fieldset.is-disabled {
+  opacity: 0.5;
+}
+
+.settings-fieldset.is-disabled .settings-chip__label {
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------------------
+   12. DÉMONSTRATION DU BANDEAU (décorative, aria-hidden)
+   -------------------------------------------------------------------------- */
+.settings-ticker-demo {
+  margin-block-start: var(--sp-5);
+  overflow: hidden;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: #101a2b;
+}
+
+/* Masqué + animation arrêtée quand le ticker est désactivé. */
+.settings-ticker-demo[data-ticker="off"] {
+  display: none;
+}
+
+.settings-ticker-demo__track {
+  display: flex;
+  inline-size: max-content;
+  animation: settings-ticker-scroll 24s linear infinite;
+}
+
+.settings-ticker-demo[data-speed="slow"] .settings-ticker-demo__track {
+  animation-duration: 48s; /* vitesse 1  */
+}
+
+.settings-ticker-demo[data-speed="normal"] .settings-ticker-demo__track {
+  animation-duration: 24s; /* vitesse 2  */
+}
+
+.settings-ticker-demo[data-speed="fast"] .settings-ticker-demo__track {
+  animation-duration: 12s; /* vitesse 4  */
+}
+
+.settings-ticker-demo__group {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding-inline: var(--sp-4);
+}
+
+.settings-ticker-demo__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+}
+
+.settings-ticker-demo__team {
+  color: var(--ink-2);
+}
+
+/* Le <bdi dir="ltr"> interne isole le score numérique ; le texte masqué
+   (spoiler) hérite du sens naturel de la page (rtl en arabe). */
+.settings-ticker-demo__score {
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 800;
+}
+
+@keyframes settings-ticker-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* --------------------------------------------------------------------------
+   13. RÉINITIALISATION + CONFIRMATION EN LIGNE
+   -------------------------------------------------------------------------- */
+.settings-reset {
+  min-width: 0;
+  margin-block-start: var(--sp-6);
+}
+
+.settings-reset__button {
+  min-height: 44px;
+}
+
+.settings-reset__confirm {
+  margin-block-start: var(--sp-4);
+  padding: var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.settings-reset__message {
+  margin: 0 0 var(--sp-4);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.settings-reset__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.settings-reset__actions .btn {
+  min-height: 40px;
+}
+
+/* --------------------------------------------------------------------------
+   14. ANNEAU DE FOCUS (renforce le global sans le retirer)
+   -------------------------------------------------------------------------- */
+.settings-gear:focus-visible,
+.settings-back:focus-visible,
+.settings-retry:focus-visible,
+.settings-club__action:focus-visible,
+.settings-comp__move:focus-visible,
+.settings-switch__button:focus-visible,
+.settings-reset__button:focus-visible,
+.settings-reset__actions .btn:focus-visible,
+.settings-title:focus-visible,
+.settings-card__title:focus-visible,
+.settings-subtitle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+/* --------------------------------------------------------------------------
+   15. RESPONSIVE — PETITS ÉCRANS (320 px)
+   -------------------------------------------------------------------------- */
+@media (max-width: 480px) {
+  .settings-gear {
+    inline-size: 33px;
+    block-size: 33px;
+  }
+
+  .settings-gear__icon {
+    inline-size: 18px;
+    block-size: 18px;
+  }
+
+  .settings-view {
+    padding-block: var(--sp-5) var(--sp-8);
+  }
+
+  .settings-head {
+    gap: var(--sp-3);
+    margin-block-end: var(--sp-5);
+  }
+
+  .settings-title {
+    font-size: var(--fs-xl);
+  }
+
+  .settings-card,
+  .settings-preview {
+    padding: var(--sp-4);
+  }
+
+  .settings-club__action {
+    padding-inline: var(--sp-2);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   16. MOUVEMENT RÉDUIT — aucune animation
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .settings-ticker-demo__track {
+    animation: none;
+  }
+
+  .settings-gear,
+  .settings-input,
+  .settings-switch__button,
+  .settings-switch__track,
+  .settings-switch__thumb,
+  .settings-chip__label,
+  .settings-comp__move {
+    transition: none;
+  }
+}

@@ -1,5 +1,6 @@
 /* ==========================================================================
    Pitchside — app.js  (version finale, 23 points + corrections A→G)
+   Réglages persistants « pitchside.settings » + API publique window.Pitchside.
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -70,6 +71,10 @@ const I18N = {
     "status.cancelled": "Annulé", "status.abandoned": "Abandonné",
     "status.suspended": "Suspendu", "status.interrupted": "Interrompu",
     "score.pens": "t.a.b.",
+    // [Spoiler] Révélation/masquage des scores (liste + bandeau).
+    "spoiler.reveal": "Afficher le score",
+    "spoiler.hide": "Masquer le score",
+    "spoiler.hiddenScore": "Score masqué",
     "fixtures.loading": "Chargement des rencontres…",
     "fixtures.empty": "Aucune rencontre à afficher.",
     "fixtures.error": "Impossible de charger les rencontres.",
@@ -177,6 +182,10 @@ const I18N = {
     "status.abandoned": "Abandoned", "status.suspended": "Suspended",
     "status.interrupted": "Interrupted",
     "score.pens": "pens",
+    // [Spoiler] Révélation/masquage des scores (liste + bandeau).
+    "spoiler.reveal": "Show score",
+    "spoiler.hide": "Hide score",
+    "spoiler.hiddenScore": "Score hidden",
     "fixtures.loading": "Loading fixtures…",
     "fixtures.empty": "No fixtures to display.",
     "fixtures.error": "Could not load fixtures.",
@@ -282,6 +291,10 @@ const I18N = {
     "status.cancelled": "ملغاة", "status.abandoned": "متوقفة",
     "status.suspended": "معلقة", "status.interrupted": "متوقفة مؤقتاً",
     "score.pens": "ركلات الترجيح",
+    // [Spoiler] Révélation/masquage des scores (liste + bandeau).
+    "spoiler.reveal": "إظهار النتيجة",
+    "spoiler.hide": "إخفاء النتيجة",
+    "spoiler.hiddenScore": "النتيجة مخفية",
     "fixtures.loading": "جارٍ تحميل المباريات…",
     "fixtures.empty": "لا توجد مباريات لعرضها.",
     "fixtures.error": "تعذّر تحميل المباريات.",
@@ -428,7 +441,160 @@ const state = {
   /** [Jour] Génération des requêtes fixtures : complète langGeneration pour
    *  ignorer les réponses obsolètes (langue changée pendant la requête). */
   fixturesGeneration: 0,
+  /** [Réglages] Réglages persistants « pitchside.settings » ; la forme par
+    *  défaut reproduit strictement le comportement initial du site. Chargés
+    *  par loadSettings() à l'init, avant le premier rendu. */
+  settings: defaultSettings(),
+  /** [Spoiler] ids (chaînes) des matchs dont le score a été révélé
+    *  manuellement ; réinitialisé quand le réglage spoiler change d'état. */
+  revealedMatches: new Set(),
 };
+
+/* --------------------------------------------------------------------------
+   4ter. Réglages persistants « pitchside.settings »
+
+   Valeurs par défaut = comportement initial du site (aucune régression).
+   Validation par champ, jamais de throw ; tous les accès localStorage sont
+   protégés par try/catch (JSON invalide ou stockage indisponible → défauts).
+   -------------------------------------------------------------------------- */
+
+const SETTINGS_KEY = "pitchside.settings";
+
+/** Forme par défaut des réglages (v toujours 1). */
+function defaultSettings() {
+  return {
+    v: 1,
+    compOrder: [],
+    favFirst: false,
+    ticker: true,
+    tickerSpeed: "normal",
+    spoiler: false,
+  };
+}
+
+/** [Réglages] Valide un objet PARTIEL de réglages : ne conserve que les clés
+ *  connues et valides (mêmes règles au chargement du stockage et dans
+ *  Pitchside.setSettings). Ne lève jamais ; renvoie un objet sans les clés
+ *  absentes ou invalides. */
+function sanitizeSettingsPatch(input) {
+  const clean = {};
+  if (!input || typeof input !== "object" || Array.isArray(input)) return clean;
+  // compOrder : tableau de codes de compétition valides, dédupliqué, ordre
+  // conservé ; toute autre forme (non-tableau) → clé absente (défaut []).
+  if (Array.isArray(input.compOrder)) {
+    const seen = new Set();
+    const order = [];
+    for (const item of input.compOrder) {
+      const code = validCompCode(item);
+      if (code === null || seen.has(code)) continue;
+      seen.add(code);
+      order.push(code);
+    }
+    clean.compOrder = order;
+  }
+  // Booléens stricts (typeof === "boolean"), sinon la clé est ignorée.
+  for (const key of ["favFirst", "ticker", "spoiler"]) {
+    if (typeof input[key] === "boolean") clean[key] = input[key];
+  }
+  // tickerSpeed : uniquement "slow" | "normal" | "fast".
+  if (input.tickerSpeed === "slow"
+      || input.tickerSpeed === "normal"
+      || input.tickerSpeed === "fast") {
+    clean.tickerSpeed = input.tickerSpeed;
+  }
+  return clean;
+}
+
+/** [Réglages] Fusionne un patch déjà validé dans les réglages courants
+ *  (v reste toujours 1). */
+function mergeSettingsPatch(patch) {
+  state.settings = { ...state.settings, ...patch, v: 1 };
+}
+
+/** [Réglages] Charge les réglages depuis localStorage : JSON invalide, forme
+ *  inattendue ou champ invalide → valeur par défaut (validation par champ).
+ *  Ne lève jamais ; assigne state.settings et le renvoie. */
+function loadSettings() {
+  const clean = defaultSettings();
+  let raw = null;
+  try {
+    raw = localStorage.getItem(SETTINGS_KEY);
+  } catch {
+    raw = null;
+  }
+  if (raw !== null && raw !== undefined) {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+    Object.assign(clean, sanitizeSettingsPatch(parsed));
+  }
+  state.settings = clean;
+  return state.settings;
+}
+
+/** [Réglages] Persiste les réglages courants. Stockage indisponible : les
+ *  réglages restent en mémoire pour la session (aucune erreur, rien loggé). */
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** [Spoiler] Réinitialise les matchs révélés quand l'état du réglage spoiler
+ *  a changé (réactivation ou désactivation) : aucune révélation manuelle ne
+ *  survit au basculement. */
+function resetRevealedIfSpoilerChanged(previous) {
+  if (previous?.spoiler !== state.settings.spoiler) {
+    state.revealedMatches.clear();
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4quater. API publique — instantanés et événement « pitchside:change »
+
+   Fonctions internes réutilisées par window.Pitchside (section 12bis) et par
+   les points d'émission existants (onFavoritesChanged, setLanguage,
+   réglages, événement storage).
+   -------------------------------------------------------------------------- */
+
+/** [API] Copie des réglages courants (compOrder cloné, v toujours 1). */
+function pitchsideGetSettings() {
+  return {
+    ...state.settings,
+    compOrder: [...state.settings.compOrder],
+    v: 1,
+  };
+}
+
+/** [API] Copie simple des favoris courants : équipes {id, name} + codes. */
+function pitchsideGetFavorites() {
+  return {
+    teams: (state.favorites.teams ?? []).map((team) => ({
+      id: team.id, name: team.name,
+    })),
+    competitions: [...(state.favorites.competitions ?? [])],
+  };
+}
+
+/** Émet « pitchside:change » sur window après tout changement de réglages,
+ *  de langue ou de favoris. Ne lève jamais. */
+function emitPitchsideChange() {
+  try {
+    window.dispatchEvent(new CustomEvent("pitchside:change", {
+      detail: {
+        settings: pitchsideGetSettings(),
+        lang: state.lang,
+        favorites: pitchsideGetFavorites(),
+      },
+    }));
+  } catch { /* environnement sans CustomEvent/dispatchEvent : ignoré */ }
+}
 
 const TOKEN_KEY = "pitchside.token";
 
@@ -1571,13 +1737,17 @@ function removeFavorite(kind, id) {
 }
 
 /** Appelé après tout changement de favoris : pastilles, cartes de
- *  classements déjà chargées et liste des matchs. Aucune requête réseau. */
+ *  classements déjà chargées et liste des matchs. Aucune requête réseau.
+ *  [API] Point d'émission unique pour les favoris (étoiles, retrait, toggle,
+ *  synchro, multi-onglets, bfcache) : un seul geste = une seule émission
+ *  « pitchside:change ». */
 function onFavoritesChanged() {
   renderFavorites();
   for (const code of [...state.standingsLoadedCodes]) {
     renderStandingCard(code);
   }
   renderFixtures();
+  emitPitchsideChange();
 }
 
 function renderFavorites() {
@@ -2047,6 +2217,60 @@ function matchClockMarkup(match) {
   return isMinute ? `<bdi dir="ltr">${esc(text)}</bdi>` : esc(text);
 }
 
+/* --------------------------------------------------------------------------
+   8ter. Spoiler — masquage des scores et des tirs au but
+
+   Réglage « spoiler » actif : aucun chiffre de score ni de tirs au but ne
+   doit fuiter dans le DOM ni dans les noms accessibles (liste ET bandeau).
+   Révélation match par match via un bouton [data-action="spoiler-reveal"]
+   (état en mémoire : state.revealedMatches, réinitialisé quand le réglage
+   change d'état). Les matchs « scheduled » sans score affichent toujours
+   l'heure ; les matchs sans score affichent « – » comme avant (rien à
+   masquer, aucun bouton). La minute d'une clock live n'est pas un score :
+   elle n'est jamais masquée.
+   -------------------------------------------------------------------------- */
+
+/** [Spoiler] Le match a-t-il un score ou des tirs au but à masquer ? */
+function matchHasHiddenScore(match) {
+  return Boolean(match.score) || Boolean(match.penalties);
+}
+
+/** [Spoiler] Le score du match est-il actuellement masqué (réglage actif,
+ *  quelque chose à cacher, match non révélé manuellement) ? */
+function matchScoreIsHidden(match) {
+  if (state.settings?.spoiler !== true) return false;
+  if (!matchHasHiddenScore(match)) return false;
+  return !state.revealedMatches.has(String(match.id));
+}
+
+/** [Spoiler] Bouton de révélation/masquage (style inline minimal, aucun CSS
+ *  ajouté) : icône + aria-label et title traduits (spoiler.reveal /
+ *  spoiler.hide). data-match-id pour la délégation de clic (liste ET clones
+ *  du bandeau). */
+function spoilerButtonMarkup(match) {
+  const revealed = state.revealedMatches.has(String(match.id));
+  const label = t(revealed ? "spoiler.hide" : "spoiler.reveal");
+  return `<button type="button" data-action="spoiler-reveal" data-match-id="${esc(match.id)}" aria-label="${esc(label)}" title="${esc(label)}" style="background:none;border:0;cursor:pointer;padding:0;font-size:var(--fs-sm);line-height:1;margin-inline-start:6px">${revealed ? "🙈" : "👁"}</button>`;
+}
+
+/** [Spoiler] Texte neutre du score masqué (traduit, jamais de chiffre). */
+function spoilerHiddenScoreMarkup() {
+  return `<span style="font-size:var(--fs-sm);color:var(--ink)">${esc(t("spoiler.hiddenScore"))}</span>`;
+}
+
+/** [Spoiler] Clic sur [data-action="spoiler-reveal"] (liste ou bandeau, y
+ *  compris clones) : bascule la révélation du match puis re-rend la liste et
+ *  le bandeau. id absent ou spoiler inactif : aucune action. */
+function handleSpoilerReveal(rawId) {
+  if (state.settings?.spoiler !== true) return;
+  const id = String(rawId ?? "");
+  if (!id) return;
+  if (state.revealedMatches.has(id)) state.revealedMatches.delete(id);
+  else state.revealedMatches.add(id);
+  renderFixtures();
+  renderRibbon();
+}
+
 function matchRowMarkup(match) {
   // L'étoile reste DANS la cellule d'équipe : .match-row est une grille à
   // 7 colonnes fixes, aucun enfant direct ne doit y être ajouté.
@@ -2081,11 +2305,22 @@ function matchRowMarkup(match) {
   // [Clock] live/ht : score + clock (data-match-id pour le tick 30 s),
   // .match-row__status vide. Autres statuts : comportement inchangé.
   const isClockRow = match.status === "live" || match.status === "ht";
+  // [Spoiler] Score/tirs au but masqués (réglage actif, match non révélé) :
+  // texte neutre traduit à la place du score + bouton de révélation/masquage
+  // DANS la cellule .match-row__score (style inline minimal ; AUCUN enfant
+  // direct ajouté à .match-row). La clock (minute) n'est pas un score : elle
+  // reste affichée pour les matchs live/ht.
+  const scoreHidden = matchScoreIsHidden(match);
+  const spoilerBtn = state.settings?.spoiler === true && matchHasHiddenScore(match)
+    ? spoilerButtonMarkup(match)
+    : "";
   const scoreContent = upcomingNoScore
     ? `<bdi dir="ltr" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi>`
     : isClockRow
-      ? `<span class="match-row__center">${scoreMarkup(match)}<span class="match-row__clock" data-match-id="${esc(match.id)}">${matchClockMarkup(match)}</span></span>`
-      : scoreMarkup(match);
+      ? `<span class="match-row__center">${scoreHidden ? spoilerHiddenScoreMarkup() : scoreMarkup(match)}<span class="match-row__clock" data-match-id="${esc(match.id)}">${matchClockMarkup(match)}</span>${spoilerBtn}</span>`
+      : scoreHidden
+        ? `${spoilerHiddenScoreMarkup()}${spoilerBtn}`
+        : scoreMarkup(match);
   const statusContent = upcomingNoScore || isClockRow ? "" : statusMarkup(match);
   // [Fiche équipe] UN SEUL lien (logo + nom) par club via teamLinkMarkup() ;
   // les boutons étoile restent HORS du lien. Le nom n'est annoncé qu'une fois
@@ -2309,7 +2544,12 @@ function competitionDisplayName(code, competition) {
 }
 
 /** Regroupe les matchs d'un jour par compétition : ordre stable =
- *  ordre de première apparition. Clé = code de compétition, sinon le nom. */
+ *  ordre de première apparition. Clé = code de compétition, sinon le nom.
+ *  [Réglages] compOrder : les codes listés viennent d'abord, dans l'ordre
+ *  donné ; les autres groupes suivent dans leur ordre d'apparition (tri
+ *  stable, défaut [] = ordre inchangé). favFirst : dans chaque groupe, les
+ *  matchs favoris passent en premier, ordre relatif stable (défaut false =
+ *  inchangé). */
 function groupMatchesByCompetition(matches) {
   const groups = new Map();
   for (const match of matches) {
@@ -2322,7 +2562,28 @@ function groupMatchesByCompetition(matches) {
     if (!groups.has(key)) groups.set(key, { code, name, matches: [] });
     groups.get(key).matches.push(match);
   }
-  return [...groups.values()];
+  const list = [...groups.values()];
+  // [Réglages] Ordre des groupes : compOrder d'abord (les groupes sans code
+  // ne figurent jamais dans compOrder : rang = fin), puis les autres dans
+  // leur ordre d'apparition. Array.prototype.sort est stable (ES2019).
+  const order = state.settings?.compOrder ?? [];
+  if (order.length > 0) {
+    const rank = (group) => {
+      const i = order.indexOf(group.code);
+      return i === -1 ? order.length : i;
+    };
+    list.sort((a, b) => rank(a) - rank(b));
+  }
+  // [Réglages] Favoris en tête de chaque groupe (filter stable : l'ordre
+  // relatif des matchs est conservé).
+  if (state.settings?.favFirst === true) {
+    for (const group of list) {
+      const favorites = group.matches.filter((m) => matchIsFavorite(m));
+      const others = group.matches.filter((m) => !matchIsFavorite(m));
+      group.matches = [...favorites, ...others];
+    }
+  }
+  return list;
 }
 
 /** Lien « Voir le classement » vers #standings-<code>, rendu
@@ -2405,8 +2666,16 @@ function renderFixtures() {
 
 /** [Ribbon] Contenu central d'une pastille : { html (échappé), scoreText (brut) }.
  *  scheduled sans score → heure (isolat LTR) ; score → score + mention t.a.b.
- *  inchangée ; sinon « – ». */
+ *  inchangée ; sinon « – ».
+ *  [Spoiler] score/tirs au but masqués → texte neutre traduit, AUCUN chiffre
+ *  (ni visible ni accessible). */
 function ribbonCenterParts(m) {
+  if (matchScoreIsHidden(m)) {
+    return {
+      html: esc(t("spoiler.hiddenScore")),
+      scoreText: t("spoiler.hiddenScore"),
+    };
+  }
   if (m.status === "scheduled" && !m.score) {
     const time = m.time || "–";
     return { html: `<bdi dir="ltr">${esc(time)}</bdi>`, scoreText: time };
@@ -2467,7 +2736,9 @@ function ribbonAriaLabel(m) {
   const { scoreText } = ribbonCenterParts(m);
   const { statusText } = ribbonStatusParts(m);
   let label = `${home} - ${away}, ${scoreText}, ${statusText}`;
-  if (m.penalties) {
+  // [Spoiler] Les tirs au but ne sont ajoutés au nom accessible que s'ils ne
+  // sont pas masqués : aucun chiffre de score ni de tirs au but ne doit fuiter.
+  if (m.penalties && !matchScoreIsHidden(m)) {
     label += `, ${t("score.pens")} ${m.penalties.home} - ${m.penalties.away}`;
   }
   return label;
@@ -2481,6 +2752,13 @@ function ribbonPillMarkup(m) {
   const status = ribbonStatusParts(m);
   const aria = ribbonAriaLabel(m);
   const ftClass = m.status === "ft" ? " score-pill__status--ft" : "";
+  // [Spoiler] Bouton de révélation/masquage : FRÈRE du bouton
+  // .score-pill__btn (jamais imbriqué). Les clones du ticker dupliquent le
+  // <li> entier ; la délégation de clic sur #scores-ribbon-list gère
+  // data-action="spoiler-reveal" sans déclencher handleRibbonMatchClick.
+  const spoilerBtn = state.settings?.spoiler === true && matchHasHiddenScore(m)
+    ? spoilerButtonMarkup(m)
+    : "";
   return `
     <li class="score-pill">
       <button type="button" class="score-pill__btn"
@@ -2490,6 +2768,7 @@ function ribbonPillMarkup(m) {
         <span class="score-pill__team">${esc(m.away?.short)}</span>
         <span class="score-pill__status${ftClass}">${status.html}</span>
       </button>
+      ${spoilerBtn}
     </li>`;
 }
 
@@ -2500,6 +2779,26 @@ function renderRibbon() {
 
   const dot = $("#scores-ribbon .dot-live");
   const toggle = $("#ticker-toggle");
+
+  // [Réglages] Bandeau désactivé (settings.ticker === false) : masqué comme
+  // dans le cas « aucun match » (clones retirés, rAF arrêté, états remis à
+  // zéro, dot-live et #ticker-toggle masqués). Le cas « aucun match » reste
+  // inchangé ; défaut true = comportement actuel.
+  if (state.settings?.ticker === false) {
+    tickerRemoveClones(list);
+    stopTickerRaf();
+    tickerState.period = 0;
+    tickerState.overflows = false;
+    tickerState.signature = "";
+    tickerState.offsetPx = 0;
+    tickerState.savedScrollLeft = null;
+    tickerState.wasPaused = false;
+    list.innerHTML = "";
+    ribbon.hidden = true;
+    if (dot) dot.hidden = true;
+    if (toggle) toggle.hidden = true;
+    return;
+  }
 
   // [Ribbon] TOUS les matchs d'AUJOURD'HUI (day.date === casablancaDate(0)),
   // quel que soit state.dayOffset, tous statuts confondus, SANS compFilter ni
@@ -2578,7 +2877,8 @@ function renderRibbon() {
 /* --------------------------------------------------------------------------
    8bis. Bandeau de scores — défilement automatique (ticker)
 
-   rAF ~32 px/s (jamais setInterval), boucle infinie par duplication des <li>
+   rAF à la vitesse réglée (tickerSpeed : slow 16 / normal 32 / fast 64 px/s,
+   jamais setInterval), boucle infinie par duplication des <li>
    originaux (clones aria-hidden, boutons tabindex="-1"), pause cumulative :
    survol, focus clavier dans la liste, toucher, bouton #ticker-toggle
    (persisté sessionStorage), prefers-reduced-motion, document masqué.
@@ -2587,8 +2887,19 @@ function renderRibbon() {
    Math.abs(scrollLeft) % période.
    -------------------------------------------------------------------------- */
 
-/** Vitesse constante du défilement (px par seconde). */
-const TICKER_SPEED_PX_S = 32;
+/** [Réglages] Vitesse du défilement (px par seconde) par tickerSpeed.
+ *  "normal" = 32 : comportement initial strictement identique. */
+const TICKER_SPEEDS_PX_S = { slow: 16, normal: 32, fast: 64 };
+
+/** [Réglages] Vitesse courante du défilement (px/s) selon
+ *  state.settings.tickerSpeed (repli sur "normal" si valeur inattendue). */
+function tickerSpeedPxS() {
+  const speed = state.settings?.tickerSpeed;
+  return Object.prototype.hasOwnProperty.call(TICKER_SPEEDS_PX_S, speed)
+    ? TICKER_SPEEDS_PX_S[speed]
+    : TICKER_SPEEDS_PX_S.normal;
+}
+
 /** Borne du delta-temps entre deux frames (évite un grand saut après un
  *  onglet masqué ou une frame bloquée). */
 const TICKER_MAX_DT_MS = 100;
@@ -2753,7 +3064,7 @@ function tickerStep(ts) {
       tickerState.wasPaused = false;
       tickerState.offsetPx = Math.abs(list.scrollLeft) % period;
     }
-    tickerState.offsetPx = (tickerState.offsetPx + (TICKER_SPEED_PX_S * dt) / 1000) % period;
+    tickerState.offsetPx = (tickerState.offsetPx + (tickerSpeedPxS() * dt) / 1000) % period;
     tickerApplyScroll(list, period);
   } catch {
     // Erreur inattendue : le ticker s'arrête silencieusement.
@@ -3928,7 +4239,147 @@ function setLanguage(lang) {
     requestRefresh("fixtures", { silent: true });
   }
   if (!state.loaded.news) requestRefresh("news", { silent: true });
+  // [API] Changement de langue effectif : une seule émission
+  // « pitchside:change » (les langues invalides sont rejetées plus haut).
+  emitPitchsideChange();
 }
+
+/* --------------------------------------------------------------------------
+   12bis. API publique window.Pitchside
+
+   Exposée TOUJOURS (pas seulement en localhost), disponible dès l'exécution
+   du script. Réutilise les fonctions existantes (setLanguage, toggleTeam,
+   onFavoritesChanged, loadStanding) sans les dupliquer ; ne touche pas à
+   window.__pitchside (debug). Chaque méthode qui modifie l'état émet
+   « pitchside:change » une seule fois par geste (les favoris émettent via
+   onFavoritesChanged).
+   -------------------------------------------------------------------------- */
+
+/** [API] setSettings : fusionne un patch partiel valide (mêmes règles de
+ *  validation que le chargement) dans les réglages courants, persiste,
+ *  réapplique (renderAll + refreshTicker), émet « pitchside:change » et
+ *  renvoie une copie des réglages. Patch non objet : aucune action. */
+function pitchsideSetSettings(partiel) {
+  if (!partiel || typeof partiel !== "object" || Array.isArray(partiel)) {
+    return pitchsideGetSettings();
+  }
+  const previous = { ...state.settings };
+  mergeSettingsPatch(sanitizeSettingsPatch(partiel));
+  saveSettings();
+  resetRevealedIfSpoilerChanged(previous);
+  renderAll();
+  refreshTicker();
+  emitPitchsideChange();
+  return pitchsideGetSettings();
+}
+
+/** [API] resetSettings : remet les valeurs par défaut, supprime la clé de
+ *  stockage, réapplique (renderAll + refreshTicker) puis émet
+ *  « pitchside:change ». Renvoie une copie des réglages par défaut. */
+function pitchsideResetSettings() {
+  const previous = { ...state.settings };
+  state.settings = defaultSettings();
+  try { localStorage.removeItem(SETTINGS_KEY); } catch { /* stockage indisponible */ }
+  resetRevealedIfSpoilerChanged(previous);
+  renderAll();
+  refreshTicker();
+  emitPitchsideChange();
+  return pitchsideGetSettings();
+}
+
+/** [API] toggleTeam : réutilise la fonction existante puis onFavoritesChanged()
+ *  (logique + synchronisation du compte inchangées, émission « pitchside:change »
+ *  incluse via ce point unique) et renvoie une copie des favoris. */
+function pitchsideToggleTeam(id, name) {
+  toggleTeam(id, name);
+  onFavoritesChanged();
+  return pitchsideGetFavorites();
+}
+
+/** [API] loadClubs : charge les classements manquants (pour chaque code de
+ *  API_CONFIG.standingsLeagues, loadStanding en séquentiel ; gère déjà cache,
+ *  génération et sémaphore, ne lève pas), puis agrège depuis
+ *  state.data.standings tous les clubs : { id, name, logo }, id = row.teamId
+ *  (rows sans id valide ignorées), déduplication par id, ordre stable
+ *  (ordre des ligues puis classement). Ne lève jamais d'erreur. */
+async function pitchsideLoadClubs() {
+  for (const code of API_CONFIG.standingsLeagues) {
+    try {
+      await loadStanding(code);
+    } catch { /* ne jamais remonter d'erreur à l'appelant */ }
+  }
+  const clubs = [];
+  const seen = new Set();
+  // Ordre des ligues d'abord ; un classement hors standingsLeagues (défensif,
+  // normalement impossible) est ajouté ensuite sans perturber l'ordre stable.
+  const codes = [
+    ...API_CONFIG.standingsLeagues,
+    ...Object.keys(state.data.standings ?? {}).filter(
+      (code) => !API_CONFIG.standingsLeagues.includes(code),
+    ),
+  ];
+  for (const code of codes) {
+    for (const row of state.data.standings?.[code]?.rows ?? []) {
+      const id = validTeamId(row.teamId);
+      if (id === null || seen.has(id)) continue;
+      seen.add(id);
+      clubs.push({ id, name: row.team ?? "", logo: row.logo ?? null });
+    }
+  }
+  return clubs;
+}
+
+/** [API] competitions : codes connus (API_CONFIG.standingsLeagues puis les
+ *  autres clés de LEAGUE_NAMES et COMP_FILTER_CODES, dédupliqués) avec nom
+ *  localisé (repli sur le code). */
+function pitchsideCompetitions() {
+  const codes = [];
+  const seen = new Set();
+  for (const code of [
+    ...API_CONFIG.standingsLeagues,
+    ...Object.keys(LEAGUE_NAMES),
+    ...COMP_FILTER_CODES,
+  ]) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    codes.push(code);
+  }
+  return codes.map((code) => ({ code, name: loc(LEAGUE_NAMES[code]) || code }));
+}
+
+/** API publique — toujours exposée, dès l'exécution du script. */
+window.Pitchside = {
+  getSettings() {
+    return pitchsideGetSettings();
+  },
+  setSettings(partiel) {
+    return pitchsideSetSettings(partiel);
+  },
+  resetSettings() {
+    return pitchsideResetSettings();
+  },
+  getLang() {
+    return state.lang;
+  },
+  /** Réutilise setLanguage (qui émet « pitchside:change ») ; renvoie la
+   *  langue effective (langue invalide = langue courante inchangée). */
+  setLanguage(lang) {
+    setLanguage(lang);
+    return state.lang;
+  },
+  getFavorites() {
+    return pitchsideGetFavorites();
+  },
+  toggleTeam(id, name) {
+    return pitchsideToggleTeam(id, name);
+  },
+  loadClubs() {
+    return pitchsideLoadClubs();
+  },
+  competitions() {
+    return pitchsideCompetitions();
+  },
+};
 
 /* --------------------------------------------------------------------------
    13. Démarrage
@@ -3953,6 +4404,11 @@ function bindEvents() {
   const ribbonList = $("#scores-ribbon-list");
   if (ribbonList) {
     ribbonList.addEventListener("click", (event) => {
+      // [Spoiler] Le bouton de révélation est FRÈRE de .score-pill__btn :
+      // on sort avant toute logique de pastille (handleRibbonMatchClick
+      // jamais déclenché par ce bouton) ; le clic est traité par la
+      // délégation document [data-action="spoiler-reveal"].
+      if (event.target.closest('[data-action="spoiler-reveal"]')) return;
       const btn = event.target.closest(".score-pill__btn");
       if (!btn) return;
       handleRibbonMatchClick(btn.getAttribute("data-match-id"));
@@ -4047,6 +4503,12 @@ function bindEvents() {
     const icsBtn = event.target.closest('[data-action="ics"]');
     if (icsBtn) {
       handleIcsClick(icsBtn.dataset.matchId ?? "");
+    }
+    // [Spoiler] Révélation/masquage du score d'un match (liste des matchs ou
+    // bandeau, y compris clones) ; le re-rendu suivant reconstruit le bouton.
+    const spoilerRevealBtn = event.target.closest('[data-action="spoiler-reveal"]');
+    if (spoilerRevealBtn) {
+      handleSpoilerReveal(spoilerRevealBtn.dataset.matchId ?? "");
     }
     if (event.target.closest('[data-action="auth-open"]')) {
       const trigger = event.target.closest('[data-action="auth-open"]');
@@ -4191,12 +4653,31 @@ function bindEvents() {
   });
 
   // [Multi-onglets] Un changement depuis un autre onglet (ou localStorage.clear,
-  // event.key === null) recharge les favoris et rafraîchit l'affichage sans
-  // aucune requête réseau.
+  // event.key === null) recharge les favoris ET les réglages et rafraîchit
+  // l'affichage sans aucune requête réseau. Une seule émission
+  // « pitchside:change » par événement storage (favoris touchés → émission
+  // via onFavoritesChanged ; sinon émission explicite après réapplication).
   window.addEventListener("storage", (event) => {
-    if (event.key !== FAVORITES_KEY && event.key !== null) return;
-    loadFavorites();
-    onFavoritesChanged();
+    const settingsTouched = event.key === SETTINGS_KEY || event.key === null;
+    const favoritesTouched = event.key === FAVORITES_KEY || event.key === null;
+    if (!settingsTouched && !favoritesTouched) return;
+    if (settingsTouched) {
+      // [Réglages] Réglages modifiés hors de cet onglet : rechargement puis
+      // réapplication complète (révélations réinitialisées si le spoiler a
+      // changé d'état).
+      const previous = { ...state.settings };
+      loadSettings();
+      resetRevealedIfSpoilerChanged(previous);
+    }
+    if (favoritesTouched) {
+      loadFavorites();
+      onFavoritesChanged(); // émet « pitchside:change » (favoris rechargés)
+    }
+    if (settingsTouched) {
+      renderAll();
+      refreshTicker();
+      if (!favoritesTouched) emitPitchsideChange();
+    }
   });
 }
 
@@ -4241,6 +4722,9 @@ async function init() {
   document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";
   const select = $("#lang-select");
   if (select) select.value = state.lang;
+  // [Réglages] Chargés AVANT le premier rendu (défauts si stockage vide ou
+  // JSON invalide) : compOrder, favFirst, ticker, tickerSpeed, spoiler.
+  loadSettings();
   applyStaticI18n();
   populateCompFilter(); // [Filtre compétition] options dans la langue courante
   syncDaySwitchUI(); // [Jour] aria-pressed aligné sur state.dayOffset (défaut : aujourd'hui)

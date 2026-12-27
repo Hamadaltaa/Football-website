@@ -10,6 +10,7 @@
   <link
     rel="stylesheet">
   <link rel="stylesheet" href="./css/style.css">
+  <link rel="stylesheet" href="./css/settings.css">
 </head>
 <body>
   <a class="skip-link" href="#main" data-i18n="a11y.skip">Aller au contenu</a>
@@ -44,6 +45,17 @@
               <option value="ar" lang="ar">العربية</option>
             </select>
           </div>
+          <button type="button" id="btn-settings" class="settings-gear"
+            aria-controls="parametres" aria-expanded="false" aria-label="Paramètres"
+            data-settings-i18n-aria="settings.gearAria">
+            <svg class="settings-gear__icon" viewBox="0 0 24 24" width="20" height="20"
+                 fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round"
+                 aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
           <button type="button" class="btn btn--ghost" id="btn-register"
             data-action="auth-open" data-auth-tab="register" data-i18n="auth.register">Inscription</button>
           <button type="button" class="btn btn--solid" id="btn-login"
@@ -160,6 +172,197 @@
     </section>
   </main>
 
+  <!-- Vue Paramètres (#parametres) : remplacé au contenu principal quand
+       body.settings-open. Logique dans js/settings.js (API window.Pitchside).
+       Les textes portent data-settings-i18n* (dictionnaire de settings.js) ;
+       le français ci-dessous est le repli sans JavaScript. -->
+  <section id="parametres" class="settings-view" aria-labelledby="settings-title" hidden>
+    <div class="container settings-view__inner">
+      <header class="settings-head">
+        <button type="button" id="settings-back" class="btn btn--ghost settings-back">
+          <svg class="settings-back__icon" viewBox="0 0 24 24" width="18" height="18"
+               fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <path d="M19 12H5"></path>
+            <path d="M12 19l-7-7 7-7"></path>
+          </svg>
+          <span data-settings-i18n="settings.back">Retour</span>
+        </button>
+        <h1 id="settings-title" class="settings-title" tabindex="-1" data-settings-i18n="settings.title">Paramètres</h1>
+      </header>
+
+      <p id="settings-status" class="visually-hidden" role="status" aria-live="polite"></p>
+
+      <!-- Aperçu en direct d'une ligne de match factice (aucune donnée API) -->
+      <section id="settings-preview" class="settings-preview" aria-labelledby="settings-preview-title">
+        <h2 id="settings-preview-title" class="settings-preview__title" data-settings-i18n="settings.previewTitle">Aperçu</h2>
+        <div class="settings-preview__row">
+          <span class="settings-preview__team">
+            <span class="settings-preview__badge settings-preview__badge--home" aria-hidden="true"></span>
+            <span class="settings-preview__name settings-preview__name--home" data-settings-i18n="settings.previewHome">Équipe domicile</span>
+          </span>
+          <span class="settings-preview__score" id="settings-preview-score"><bdi dir="ltr">2 – 1</bdi></span>
+          <span class="settings-preview__team settings-preview__team--away">
+            <span class="settings-preview__name settings-preview__name--away" data-settings-i18n="settings.previewAway">Équipe extérieur</span>
+            <span class="settings-preview__badge settings-preview__badge--away" aria-hidden="true"></span>
+          </span>
+        </div>
+        <p class="settings-preview__status" id="settings-preview-status" data-settings-i18n="settings.previewStatus">Terminé</p>
+      </section>
+
+      <div class="settings-grid">
+        <!-- Carte : Mon football -->
+        <section class="settings-card" aria-labelledby="settings-football-title">
+          <h2 id="settings-football-title" class="settings-card__title" tabindex="-1" data-settings-i18n="settings.footballTitle">Mon football</h2>
+
+          <div class="settings-field">
+            <label class="settings-field__label" for="settings-club-search" data-settings-i18n="settings.clubSearchLabel">Rechercher un club</label>
+            <input type="search" id="settings-club-search" class="settings-input" autocomplete="off"
+                   placeholder="Nom du club…" data-settings-i18n-placeholder="settings.clubSearchPlaceholder">
+          </div>
+          <p class="settings-status" id="settings-club-status" role="status" aria-live="polite"></p>
+          <button type="button" id="settings-club-retry" class="btn btn--ghost settings-retry" hidden data-settings-i18n="settings.retry">Réessayer</button>
+          <ul class="settings-list settings-list--clubs" id="settings-club-results" aria-busy="false"></ul>
+
+          <h3 class="settings-subtitle" id="settings-my-clubs-title" data-settings-i18n="settings.myClubs">Mes clubs</h3>
+          <p class="settings-empty" id="settings-fav-empty" data-settings-i18n="settings.favEmpty">Aucun club favori pour l'instant.</p>
+          <ul class="settings-list" id="settings-fav-list"></ul>
+          <p class="settings-status" id="settings-fav-status" role="status" aria-live="polite"></p>
+
+          <div class="settings-switch">
+            <button type="button" role="switch" aria-checked="false" id="settings-fav-first"
+                    aria-describedby="settings-fav-first-desc" class="settings-switch__button">
+              <span class="settings-switch__label" data-settings-i18n="settings.favFirst">Favoris en premier</span>
+              <span class="settings-switch__track" aria-hidden="true"><span class="settings-switch__thumb"></span></span>
+            </button>
+            <p class="settings-switch__desc" id="settings-fav-first-desc" data-settings-i18n="settings.favFirstDesc">Dans chaque compétition, les matchs de tes favoris passent en tête.</p>
+          </div>
+
+          <h3 class="settings-subtitle" id="settings-comp-title" tabindex="-1" data-settings-i18n="settings.compOrderTitle">Ordre des compétitions</h3>
+          <p class="settings-status" id="settings-comp-status" role="status" aria-live="polite"></p>
+          <button type="button" id="settings-comp-retry" class="btn btn--ghost settings-retry" hidden data-settings-i18n="settings.retry">Réessayer</button>
+          <ol class="settings-list settings-list--comps" id="settings-comp-list"></ol>
+        </section>
+
+        <!-- Carte : Scores -->
+        <section class="settings-card" aria-labelledby="settings-scores-title">
+          <h2 id="settings-scores-title" class="settings-card__title" data-settings-i18n="settings.scoresTitle">Scores</h2>
+
+          <div class="settings-switch">
+            <button type="button" role="switch" aria-checked="false" id="settings-spoiler"
+                    aria-describedby="settings-spoiler-desc" class="settings-switch__button">
+              <span class="settings-switch__label" data-settings-i18n="settings.spoiler">Masquer les scores</span>
+              <span class="settings-switch__track" aria-hidden="true"><span class="settings-switch__thumb"></span></span>
+            </button>
+            <p class="settings-switch__desc" id="settings-spoiler-desc" data-settings-i18n="settings.spoilerDesc">Masque les scores non révélés dans la liste des matchs et le bandeau.</p>
+          </div>
+
+          <div class="settings-switch">
+            <button type="button" role="switch" aria-checked="false" id="settings-ticker"
+                    aria-describedby="settings-ticker-desc" class="settings-switch__button">
+              <span class="settings-switch__label" data-settings-i18n="settings.ticker">Barre défilante des scores</span>
+              <span class="settings-switch__track" aria-hidden="true"><span class="settings-switch__thumb"></span></span>
+            </button>
+            <p class="settings-switch__desc" id="settings-ticker-desc" data-settings-i18n="settings.tickerDesc">Affiche la barre défilante des scores en direct.</p>
+          </div>
+
+          <fieldset class="settings-fieldset" id="settings-speed-fieldset">
+            <legend class="settings-legend" data-settings-i18n="settings.speedLegend">Vitesse de défilement</legend>
+            <div class="settings-chips">
+              <label class="settings-chip">
+                <input type="radio" name="settings-ticker-speed" value="slow">
+                <span class="settings-chip__label" data-settings-i18n="settings.speedSlow">Lente</span>
+              </label>
+              <label class="settings-chip">
+                <input type="radio" name="settings-ticker-speed" value="normal" checked>
+                <span class="settings-chip__label" data-settings-i18n="settings.speedNormal">Normale</span>
+              </label>
+              <label class="settings-chip">
+                <input type="radio" name="settings-ticker-speed" value="fast">
+                <span class="settings-chip__label" data-settings-i18n="settings.speedFast">Rapide</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <!-- Démonstration décorative du bandeau (aucune donnée réelle) -->
+          <div id="settings-ticker-demo" class="settings-ticker-demo" aria-hidden="true" data-ticker="on" data-speed="normal">
+            <div class="settings-ticker-demo__track">
+              <div class="settings-ticker-demo__group">
+                <span class="settings-ticker-demo__pill">
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam1">Équipe Nord</span>
+                  <span class="settings-ticker-demo__score" data-fake="2 – 1"><bdi dir="ltr">2 – 1</bdi></span>
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam2">Équipe Sud</span>
+                </span>
+                <span class="settings-ticker-demo__pill">
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam3">Équipe Est</span>
+                  <span class="settings-ticker-demo__score" data-fake="0 – 0"><bdi dir="ltr">0 – 0</bdi></span>
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam4">Équipe Ouest</span>
+                </span>
+                <span class="settings-ticker-demo__pill">
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam1">Équipe Nord</span>
+                  <span class="settings-ticker-demo__score" data-fake="3 – 2"><bdi dir="ltr">3 – 2</bdi></span>
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam3">Équipe Est</span>
+                </span>
+              </div>
+              <div class="settings-ticker-demo__group">
+                <span class="settings-ticker-demo__pill">
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam1">Équipe Nord</span>
+                  <span class="settings-ticker-demo__score" data-fake="2 – 1"><bdi dir="ltr">2 – 1</bdi></span>
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam2">Équipe Sud</span>
+                </span>
+                <span class="settings-ticker-demo__pill">
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam3">Équipe Est</span>
+                  <span class="settings-ticker-demo__score" data-fake="0 – 0"><bdi dir="ltr">0 – 0</bdi></span>
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam4">Équipe Ouest</span>
+                </span>
+                <span class="settings-ticker-demo__pill">
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam1">Équipe Nord</span>
+                  <span class="settings-ticker-demo__score" data-fake="3 – 2"><bdi dir="ltr">3 – 2</bdi></span>
+                  <span class="settings-ticker-demo__team" data-settings-i18n="settings.demoTeam3">Équipe Est</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Carte : Langue et réglages -->
+        <section class="settings-card" aria-labelledby="settings-lang-title">
+          <h2 id="settings-lang-title" class="settings-card__title" data-settings-i18n="settings.langTitle">Langue et réglages</h2>
+
+          <fieldset class="settings-fieldset">
+            <legend class="settings-legend" data-settings-i18n="settings.langLegend">Langue</legend>
+            <div class="settings-chips">
+              <label class="settings-chip">
+                <input type="radio" name="settings-lang" value="fr">
+                <span class="settings-chip__label" lang="fr">Français</span>
+              </label>
+              <label class="settings-chip">
+                <input type="radio" name="settings-lang" value="en">
+                <span class="settings-chip__label" lang="en">English</span>
+              </label>
+              <label class="settings-chip">
+                <input type="radio" name="settings-lang" value="ar">
+                <span class="settings-chip__label" lang="ar">العربية</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="settings-reset">
+            <button type="button" id="settings-reset" class="btn btn--ghost settings-reset__button" data-settings-i18n="settings.reset">Réinitialiser les réglages</button>
+            <div id="settings-reset-confirm" class="settings-reset__confirm" hidden>
+              <p class="settings-reset__message" data-settings-i18n="settings.resetConfirm">Réinitialiser tous les réglages ? Tes favoris sont conservés.</p>
+              <div class="settings-reset__actions">
+                <button type="button" id="settings-reset-confirm-yes" class="btn btn--solid" data-settings-i18n="settings.resetYes">Confirmer</button>
+                <button type="button" id="settings-reset-cancel" class="btn btn--ghost" data-settings-i18n="settings.resetCancel">Annuler</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+
   <footer class="site-footer">
     <div class="container site-footer__inner">
       <p class="site-footer__note" data-i18n="footer.note">
@@ -215,5 +418,6 @@
   </div>
 
   <script defer src="./js/app.js"></script>
+  <script defer src="./js/settings.js"></script>
 </body>
 </html>
