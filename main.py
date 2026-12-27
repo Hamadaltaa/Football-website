@@ -1750,6 +1750,7 @@ app.state.process_started_monotonic = time.monotonic()
 
 TEAM_TTL = 86400
 TEAM_MATCHES_TTL = 3600
+FIXTURE_H2H_TTL = 86400
 
 
 def _safe_website_url(value: Any) -> str | None:
@@ -1868,6 +1869,34 @@ async def _load_team_matches(
     return rows, entry, is_stale
 
 
+async def _load_fixture_h2h(
+    app: FastAPI,
+    *,
+    fixture_id: int,
+    lang: str,
+) -> tuple[list[dict[str, Any]], cache.CacheEntry, bool]:
+    cache_key = f"fixture:{fixture_id}:h2h"
+    provider: FootballDataProvider = app.state.provider
+
+    async def fetch_and_prepare() -> tuple[list[dict[str, Any]], int]:
+        matches = await provider.get_head2head(fixture_id, 50)
+        normalized = [_normalize_provider_match(match) for match in matches]
+        return normalized, FIXTURE_H2H_TTL
+
+    entry, is_stale = await _resolve_cached_entry(app, cache_key, fetch_and_prepare)
+    raw_rows = entry.value if isinstance(entry.value, list) else []
+    rows: list[dict[str, Any]] = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        copied = dict(row)
+        copied["status_label"] = localized_status_label(
+            copied.get("status") or "", lang
+        )
+        rows.append(copied)
+    return rows, entry, is_stale
+
+
 @app.get("/api/teams/{team_id}")
 async def team_detail(
     request: Request,
@@ -1896,6 +1925,22 @@ async def team_matches(
         team_id=team_id,
         start=start,
         end=end,
+        lang=lang,
+    )
+    _apply_cache_headers(response, entry, is_stale)
+    return rows
+
+
+@app.get("/api/fixtures/{fixture_id}/h2h")
+async def fixture_h2h(
+    request: Request,
+    response: Response,
+    fixture_id: int = Path(..., ge=1),
+    lang: str = Query("fr", pattern="^(fr|en|ar)$"),
+):
+    rows, entry, is_stale = await _load_fixture_h2h(
+        request.app,
+        fixture_id=fixture_id,
         lang=lang,
     )
     _apply_cache_headers(response, entry, is_stale)

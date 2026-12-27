@@ -473,6 +473,63 @@ class FootballDataProvider:
         matches.sort(key=lambda match: _utc_date_to_timestamp(match.utc_date) or 0)
         return matches
 
+    async def get_head2head(
+        self,
+        match_id: int,
+        limit: int = 50,
+    ) -> list[ProviderMatch]:
+        """Matchs normalisés de l'historique entre les deux équipes d'un match."""
+        parsed_match_id = _parse_positive_int(match_id)
+        if parsed_match_id is None:
+            return []
+        try:
+            limit_value = int(limit)
+        except (TypeError, ValueError):
+            limit_value = 50
+        clamped_limit = max(1, min(50, limit_value))
+
+        payload = await self._get(
+            f"/matches/{parsed_match_id}/head2head",
+            {"limit": clamped_limit},
+        )
+
+        raw_matches = payload.get("matches")
+        if not isinstance(raw_matches, list):
+            raw_matches = []
+
+        matches: list[ProviderMatch] = []
+        for item in raw_matches:
+            if not isinstance(item, dict):
+                logger.warning("Match ignoré (entrée non objet)")
+                continue
+            competition = _as_dict(item.get("competition"))
+            competition_code = self._CODE_BY_ID.get(competition.get("id"))
+            if competition_code is None:
+                raw_code = competition.get("code")
+                if isinstance(raw_code, str) and raw_code.strip():
+                    competition_code = raw_code.strip()
+                else:
+                    raw_competition_id = competition.get("id")
+                    if (
+                        isinstance(raw_competition_id, int)
+                        and not isinstance(raw_competition_id, bool)
+                    ):
+                        competition_code = str(raw_competition_id)
+                    else:
+                        competition_code = "UNKNOWN"
+            raw_utc_date = item.get("utcDate")
+            utc_date = raw_utc_date.strip() if isinstance(raw_utc_date, str) else ""
+            if not utc_date:
+                logger.debug("Match ignoré (date UTC absente, non textuelle ou vide)")
+                continue
+            matches.append(self._parse_match(item, competition_code, utc_date))
+
+        matches.sort(
+            key=lambda match: _utc_date_to_timestamp(match.utc_date) or 0,
+            reverse=True,
+        )
+        return matches
+
     async def get_team_matches(
         self,
         team_id: int,
