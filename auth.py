@@ -13,9 +13,16 @@ from typing import Any, Optional
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    ValidationError,
+    field_validator,
+)
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 import db
@@ -115,6 +122,12 @@ class LoginRequest(BaseModel):
         return value
 
 
+class DeleteAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    password: str = Field(min_length=1, max_length=1024)
+
+
 # ---------------------------------------------------------------------------
 # Erreurs
 # ---------------------------------------------------------------------------
@@ -134,6 +147,10 @@ def _invalid_credentials_error() -> HTTPException:
 
 def _token_invalid_error() -> HTTPException:
     return _error(401, "TOKEN_INVALID", "Session invalide ou expirée. Reconnecte-toi.")
+
+
+def _invalid_password_error() -> HTTPException:
+    return _error(403, "INVALID_PASSWORD", "Mot de passe incorrect.")
 
 
 def _rate_limited_error() -> HTTPException:
@@ -475,3 +492,55 @@ def me(request: Request) -> dict[str, Any]:
             "display_name": user.display_name,
         }
     return {"user": user_payload}
+
+
+async def _read_raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
+@router.post("/delete", status_code=204)
+def delete_account(request: Request, raw_body: bytes = Depends(_read_raw_body)) -> Response:
+    token = _extract_bearer_token(request)
+    user_id = _read_user_id_from_token(token)
+    rate_key = ("delete", str(user_id))
+
+    with db.session_scope() as session:
+        user = session.get(db.User, user_id)
+        if user is None:
+            raise _token_invalid_error()
+
+        # Limite vérifiée avant toute validation de corps et tout hachage Argon2.
+        _check_rate_limit(
+            rate_key,
+            max_entries=RATE_LIMIT_MAX_FAILURES,
+            window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+        )
+
+        # Corps validé manuellement APRÈS l'authentification et l'existence du
+        # compte : le 401/le 429 gardent la priorité sur une erreur de format.
+        try:
+            payload = DeleteAccountRequest.model_validate_json(raw_body)
+        except ValidationError:
+            raise _error(
+                422,
+                "VALIDATION",
+                "Le mot de passe doit contenir entre 1 et 1024 caractères.",
+            ) from None
+
+        valid, _ = _verify_password(user.password_hash, payload.password)
+        if not valid:
+            _record_rate_limit_entry(
+                rate_key,
+                max_entries=RATE_LIMIT_MAX_FAILURES,
+                window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+            )
+            raise _invalid_password_error()
+
+        # Suppression atomique : favoris puis compte dans la même transaction.
+        session.execute(
+            delete(db.UserFavorite).where(db.UserFavorite.user_id == user_id)
+        )
+        session.delete(user)
+
+    _reset_login_rate_limit(rate_key)
+    return Response(status_code=204)
