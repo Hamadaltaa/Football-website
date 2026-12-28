@@ -119,8 +119,8 @@ class _ParsedRow:
 # ---------------------------------------------------------------------------
 
 
-def validate_database_url(database_url: str) -> str:
-    """Valide DATABASE_URL : SQLite ou hôte localhost/127.0.0.1 uniquement.
+def validate_database_url(database_url: str, allow_host: str | None = None) -> str:
+    """Valide DATABASE_URL : SQLite ou hôte autorisé uniquement.
 
     Retourne l'URL (éventuellement normalisée pour ``postgres://``). Les
     messages d'erreur ne contiennent jamais l'URL complète ni le mot de passe.
@@ -140,16 +140,43 @@ def validate_database_url(database_url: str) -> str:
         backend = url.get_backend_name()
     except Exception:
         raise ImporterError("DATABASE_URL est invalide ou illisible.") from None
+
+    # Paramètres de détournement de connexion : refusés pour tout backend.
+    forbidden = {"host", "hostaddr", "service"} & set((url.query or {}).keys())
+    if forbidden:
+        raise ImporterError(
+            "DATABASE_URL refusée : paramètres d'URL non autorisés "
+            f"({', '.join(sorted(forbidden))})."
+        )
+
     if backend == "sqlite":
         return candidate
-    host = (url.host or "").strip().lower()
-    if host not in {"localhost", "127.0.0.1"}:
-        raise ImporterError(
-            "Base de données refusée (hôte : "
-            f"{url.host or 'aucun'}, base : {url.database or 'aucune'}) : "
-            "seuls SQLite et les hôtes localhost / 127.0.0.1 sont autorisés."
-        )
-    return candidate
+    host = (url.host or "").strip()
+    if allow_host is None:
+        if host.lower() not in {"localhost", "127.0.0.1"}:
+            raise ImporterError(
+                "Base de données refusée (hôte : "
+                f"{url.host or 'aucun'}, base : {url.database or 'aucune'}) : "
+                "seuls SQLite et les hôtes localhost / 127.0.0.1 sont autorisés."
+            )
+    else:
+        allowed = allow_host.strip().lower()
+        if host.lower() != allowed:
+            raise ImporterError(
+                "Base de données refusée (hôte non autorisé) : "
+                f"l'hôte de l'URL doit être exactement {allowed}."
+            )
+        if "-pooler" in host.lower():
+            raise ImporterError(
+                "Base de données refusée : l'hôte ne doit pas contenir '-pooler'."
+            )
+        sslmode = (url.query.get("sslmode") or "").strip().lower()
+        if sslmode not in {"require", "verify-ca", "verify-full"}:
+            raise ImporterError(
+                "Base de données refusée : sslmode doit être require, "
+                "verify-ca ou verify-full pour un hôte distant."
+            )
+    return db._normalize_database_url(candidate)
 
 
 def describe_database_target(database_url: str) -> str:
@@ -349,7 +376,7 @@ def _load_corrections(path: Path | None = None) -> dict[str, dict[str, datetime]
 # ---------------------------------------------------------------------------
 
 
-def _parse_csv_text(text: str) -> tuple[list[tuple[int, dict[str, str]]], dict[str, int]]:
+def _parse_csv_text(text: str) -> tuple[list[tuple[int, dict[str, str]]], int]:
     reader = csv.reader(io.StringIO(text))
     header: list[str] | None = None
     records: list[tuple[int, list[str]]] = []
@@ -361,9 +388,9 @@ def _parse_csv_text(text: str) -> tuple[list[tuple[int, dict[str, str]]], dict[s
             continue
         records.append((reader.line_num, row))
     if header is None:
-        return [], {}
+        return [], 0
     canonical_idx: dict[str, int] = {}
-    ignored: list[tuple[int, str]] = []
+    ignored_names: list[str] = []
     for idx, cell in enumerate(header):
         name = (cell or "").strip()
         if not name:
@@ -372,20 +399,14 @@ def _parse_csv_text(text: str) -> tuple[list[tuple[int, dict[str, str]]], dict[s
         if canonical is not None:
             canonical_idx.setdefault(canonical, idx)
         else:
-            ignored.append((idx, name))
-    ignored_counts: dict[str, int] = {}
-    for _idx, name in ignored:
-        ignored_counts.setdefault(name, 0)
+            ignored_names.append(name)
     rows: list[tuple[int, dict[str, str]]] = []
     for line_no, row in records:
         values: dict[str, str] = {}
         for canonical, idx in canonical_idx.items():
             values[canonical] = (row[idx] or "").strip() if idx < len(row) else ""
-        for idx, name in ignored:
-            if idx < len(row) and (row[idx] or "").strip():
-                ignored_counts[name] += 1
         rows.append((line_no, values))
-    return rows, ignored_counts
+    return rows, len(set(ignored_names))
 
 
 def _make_provider_id(values: dict[str, str], label: str) -> str:
@@ -1160,6 +1181,7 @@ def _apply_update(
 def _process_records(
     session: Session,
     *,
+    out: TextIO,
     season: int,
     label: str,
     rows: list[tuple[int, dict[str, str]]],
@@ -1299,6 +1321,8 @@ def _process_records(
 
         session.flush()
         accepted += 1
+        if accepted % 100 == 0:
+            print(f"Progression : {accepted} matchs acceptés", file=out)
 
     return {
         "rejected": rejected,
@@ -1383,11 +1407,7 @@ def _print_report(report: dict[str, Any], out: TextIO, err: TextIO) -> None:
         for item in report["warnings"]:
             print(f"    - ligne {item['line']} : {item['reason']}", file=out)
     if report["ignored_columns"]:
-        parts = [
-            f"{name}={count}"
-            for name, count in sorted(report["ignored_columns"].items())
-        ]
-        print("  Colonnes ignorées : " + ", ".join(parts), file=out)
+        print(f"  Colonnes ignorées : {report['ignored_columns']}", file=out)
     if report.get("error"):
         print(f"  Erreur : {report['error']}", file=out)
         print(f"Erreur ({report['file']}) : {report['error']}", file=err)
@@ -1415,7 +1435,7 @@ def _process_file(
         "rows_accepted": 0,
         "rows_rejected": 0,
         "rejected": [],
-        "ignored_columns": {},
+        "ignored_columns": 0,
         "created": 0,
         "updated": 0,
         "unchanged": 0,
@@ -1491,6 +1511,7 @@ def _process_file(
     try:
         outcome = _process_records(
             session,
+            out=out,
             season=season,
             label=label,
             rows=rows,
@@ -1616,13 +1637,14 @@ def run_import(
     corrections_path: str | Path | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
+    allow_host: str | None = None,
 ) -> int:
     """Orchestre l'import ; retourne 0 si tous les fichiers réussissent."""
     out_stream = out if out is not None else sys.stdout
     err_stream = err if err is not None else sys.stderr
 
     raw_url = database_url if database_url is not None else (os.environ.get("DATABASE_URL") or "")
-    url = validate_database_url(raw_url)
+    url = validate_database_url(raw_url, allow_host=allow_host)
     print(
         f"Base de données : {describe_database_target(url)}",
         file=out_stream,

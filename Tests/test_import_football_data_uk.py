@@ -529,7 +529,7 @@ def test_import_apply_cree_competition_saison_clubs_match_stats_et_run(database,
     assert report["rejected"] == []
     assert report["warnings"] == []
     assert report["discrepancies"] == []
-    assert report["ignored_columns"] == {}
+    assert report["ignored_columns"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -1356,9 +1356,9 @@ def test_database_url_absente_refusee_sans_repli(tmp_path, capsys, monkeypatch):
 
 
 def test_validate_database_url_et_description_sans_mot_de_passe():
-    local_url = "postgresql://user:secret@localhost:5432/pitchside"
+    local_url = "postgresql+psycopg://user:secret@localhost:5432/pitchside"
     assert football_data_uk.validate_database_url(local_url) == local_url
-    local_ip = "postgresql://user:secret@127.0.0.1:5432/pitchside"
+    local_ip = "postgresql+psycopg://user:secret@127.0.0.1:5432/pitchside"
     assert football_data_uk.validate_database_url(local_ip) == local_ip
     assert football_data_uk.validate_database_url("sqlite:///base.db") == (
         "sqlite:///base.db"
@@ -1450,8 +1450,12 @@ def test_colonnes_hors_liste_ignorees_et_aucune_cote_stockee(database, capsys):
     report = _import_runs(database)[0]["report"]
     assert report["status"] == "completed"
     assert report["created"] == 1
-    assert report["ignored_columns"] == {column: 1 for column in extra_columns}
+    assert report["ignored_columns"] == len(extra_columns)
     assert "Colonnes ignorées" in out
+    # Aucun nom de colonne ignorée n'apparaît dans la sortie console ni dans le rapport JSON.
+    for column in extra_columns:
+        assert column not in out
+        assert column not in json.dumps(report)
 
     engine = sa.create_engine(_sqlite_url(database))
     try:
@@ -2195,3 +2199,175 @@ def test_correction_champ_non_supporte_refusee_sans_ecriture(database):
     assert "status" in message
     assert _data_snapshot(database) == snapshot_before
     assert _import_runs(database) == []
+
+
+# ---------------------------------------------------------------------------
+# 18. DB-03 : validation de l'hôte distant désigné (--allow-host), sans réseau
+# ---------------------------------------------------------------------------
+
+
+def _empecher_connexion_reelle(monkeypatch) -> list:
+    """Remplace create_engine par une bombe qui lève si on tente de se connecter."""
+    calls: list = []
+
+    def bombe(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("aucune connexion réelle vers la base distante")
+
+    monkeypatch.setattr(football_data_uk, "create_engine", bombe)
+    return calls
+
+
+def test_hote_different_de_allow_host_refuse(monkeypatch):
+    with pytest.raises(football_data_uk.ImporterError) as excinfo:
+        football_data_uk.validate_database_url(
+            "postgresql://user:secret@db.evil.com:5432/pitchside",
+            allow_host="db.example.com",
+        )
+    message = str(excinfo.value)
+    assert "hôte non autorisé" in message
+    assert "db.example.com" in message
+    assert "secret" not in message
+    assert "postgresql://" not in message
+    assert "db.evil.com" not in message
+
+
+def test_prefixe_refuse_quand_allow_host_est_domaine_parent(monkeypatch):
+    with pytest.raises(football_data_uk.ImporterError) as excinfo:
+        football_data_uk.validate_database_url(
+            "postgresql://user:secret@db.example.com.evil.com:5432/pitchside",
+            allow_host="db.example.com",
+        )
+    message = str(excinfo.value)
+    assert "hôte non autorisé" in message
+    assert "secret" not in message
+    assert "postgresql://" not in message
+
+
+def test_suffixe_refuse_sous_domaine_du_domaine_autorise(monkeypatch):
+    with pytest.raises(football_data_uk.ImporterError) as excinfo:
+        football_data_uk.validate_database_url(
+            "postgresql://user:secret@trusted.evil.com:5432/pitchside",
+            allow_host="evil.com",
+        )
+    message = str(excinfo.value)
+    assert "hôte non autorisé" in message
+    assert "secret" not in message
+    assert "postgresql://" not in message
+
+
+def test_sous_chaine_refuse_comparaison_exacte(monkeypatch):
+    # "example" ne doit pas accepter "db.example.com" : comparaison exacte.
+    with pytest.raises(football_data_uk.ImporterError) as excinfo:
+        football_data_uk.validate_database_url(
+            "postgresql://user:secret@db.example.com:5432/pitchside",
+            allow_host="example",
+        )
+    assert "hôte non autorisé" in str(excinfo.value)
+
+
+def test_validate_database_url_accepte_hote_exact_insensible_casse(monkeypatch):
+    accepte = football_data_uk.validate_database_url(
+        "postgresql://user:secret@DB.EXAMPLE.COM:5432/pitchside?sslmode=require",
+        allow_host="db.example.com",
+    )
+    assert accepte == (
+        "postgresql+psycopg://user:secret@DB.EXAMPLE.COM:5432/pitchside?sslmode=require"
+    )
+
+
+def test_hote_exact_accepte_sans_connexion_reelle(database, capsys, monkeypatch):
+    csv_path = _write_csv(database.parent / "simple.csv", [_row()])
+    before = _counts(database)
+    calls = _empecher_connexion_reelle(monkeypatch)
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://user:secret@DB.EXAMPLE.COM:5432/pitchside?sslmode=require",
+    )
+
+    code = import_matches.main(
+        [
+            "--season",
+            "2025",
+            "--file",
+            str(csv_path),
+            "--apply",
+            "--allow-host",
+            "db.example.com",
+        ]
+    )
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+
+    # La validation a accepté l'hôte exact (casse ignorée) : le moteur a
+    # bien été instancié, mais la bombe empêche toute connexion réelle.
+    assert code == 1
+    assert len(calls) == 1
+    assert "Impossible de créer le moteur de base de données" in text
+    assert "secret" not in text
+    assert "postgresql://" not in text
+    assert _counts(database) == before
+    assert _import_runs(database) == []
+
+
+def test_sslmode_absent_refuse_quand_allow_host_est_defini(monkeypatch):
+    with pytest.raises(football_data_uk.ImporterError) as excinfo:
+        football_data_uk.validate_database_url(
+            "postgresql://user:secret@db.example.com:5432/pitchside",
+            allow_host="db.example.com",
+        )
+    message = str(excinfo.value)
+    assert "sslmode" in message
+    assert "secret" not in message
+    assert "postgresql://" not in message
+
+
+def test_host_pooler_refuse_meme_autorise(monkeypatch):
+    with pytest.raises(football_data_uk.ImporterError) as excinfo:
+        football_data_uk.validate_database_url(
+            "postgresql://user:secret@db-pooler.example.com:5432/pitchside",
+            allow_host="db-pooler.example.com",
+        )
+    message = str(excinfo.value)
+    assert "-pooler" in message
+    assert "secret" not in message
+    assert "postgresql://" not in message
+
+
+@pytest.mark.parametrize("param", ["host", "hostaddr", "service"])
+def test_parametre_detenage_refuse_meme_en_localhost(monkeypatch, param):
+    with pytest.raises(football_data_uk.ImporterError) as excinfo:
+        football_data_uk.validate_database_url(
+            f"postgresql://user@localhost:5432/db?{param}=evil.com",
+        )
+    message = str(excinfo.value)
+    assert param in message
+    assert "non autorisés" in message
+    assert "secret" not in message
+
+
+def test_parametre_host_refuse_pour_sqlite_aussi(monkeypatch):
+    with pytest.raises(football_data_uk.ImporterError) as excinfo:
+        football_data_uk.validate_database_url("sqlite:///base.db?host=evil.com")
+    message = str(excinfo.value)
+    assert "host" in message
+    assert "non autorisés" in message
+
+
+def test_aucune_fuite_url_ni_mot_de_passe_hote_refuse_via_cli(database, capsys, monkeypatch):
+    csv_path = _write_csv(database.parent / "simple.csv", [_row()])
+    remote_url = "postgresql://user:SuperSecret@db.example.com:5432/pitchside"
+    monkeypatch.setenv("DATABASE_URL", remote_url)
+
+    code = import_matches.main(["--season", "2025", "--file", str(csv_path), "--apply"])
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+
+    assert code == 1
+    assert "SuperSecret" not in text
+    assert remote_url not in text
+    assert "postgresql://" not in text
+    assert "postgres://" not in text
+    assert "db.example.com" in text
+    assert "pitchside" in text
+    assert "refusée" in text

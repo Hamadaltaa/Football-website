@@ -42,6 +42,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Applique réellement les écritures (sinon simulation sans écriture).",
     )
+    parser.add_argument(
+        "--allow-host",
+        action="store",
+        default=None,
+        help="Hôte distant autorisé (correspondance exacte, insensible à la casse).",
+    )
     return parser
 
 
@@ -49,7 +55,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        return run_import(season=args.season, files=args.file, apply=args.apply)
+        return run_import(
+            season=args.season,
+            files=args.file,
+            apply=args.apply,
+            allow_host=args.allow_host,
+        )
     except ImporterError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
         return 1
