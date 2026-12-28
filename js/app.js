@@ -2253,10 +2253,16 @@ function matchClockMarkup(match) {
    doit fuiter dans le DOM ni dans les noms accessibles (liste ET bandeau).
    Révélation match par match via un bouton [data-action="spoiler-reveal"]
    (état en mémoire : state.revealedMatches, réinitialisé quand le réglage
-   change d'état). Les matchs « scheduled » sans score affichent toujours
-   l'heure ; les matchs sans score affichent « – » comme avant (rien à
-   masquer, aucun bouton). La minute d'une clock live n'est pas un score :
-   elle n'est jamais masquée.
+   change d'état). Dans la liste, la cellule .match-row__score masquée
+   n'affiche QUE ce bouton : icône seule ≥ 24 × 24 px, centrée, « Score
+   masqué » à l'intérieur en classe visually-hidden, nom accessible =
+   action + match (jamais de chiffre) — rien ne déborde de la colonne de
+   60 px. Le bouton subsiste APRÈS la révélation (score + bouton empilés)
+   et remasque le score au second clic, y compris sur les matchs terminés.
+   Les matchs « scheduled » sans score affichent toujours l'heure ; les
+   matchs sans score affichent « – » comme avant (rien à masquer, aucun
+   bouton). La minute d'une clock live n'est pas un score : elle n'est
+   jamais masquée.
    -------------------------------------------------------------------------- */
 
 /** [Spoiler] Le match a-t-il un score ou des tirs au but à masquer ? */
@@ -2273,18 +2279,30 @@ function matchScoreIsHidden(match) {
 }
 
 /** [Spoiler] Bouton de révélation/masquage (style inline minimal, aucun CSS
- *  ajouté) : icône + aria-label et title traduits (spoiler.reveal /
- *  spoiler.hide). data-match-id pour la délégation de clic (liste ET clones
- *  du bandeau). */
+ *  ajouté) : icône seule 👁/🙈 dans une cible ≥ 24 × 24 px (centre flex),
+ *  centrée par la cellule .match-row__score — rien ne déborde de la colonne
+ *  de 60 px. aria-label et title traduits (spoiler.reveal / spoiler.hide)
+ *  ET nommant le match concerné (« action — Domicile - Extérieur », jamais
+ *  de chiffre de score). « Score masqué » reste DANS le bouton, en classe
+ *  visually-hidden (le nom accessible vient de l'aria-label). data-match-id
+ *  pour la délégation de clic (liste ET clones du bandeau). */
 function spoilerButtonMarkup(match) {
   const revealed = state.revealedMatches.has(String(match.id));
-  const label = t(revealed ? "spoiler.hide" : "spoiler.reveal");
-  return `<button type="button" data-action="spoiler-reveal" data-match-id="${esc(match.id)}" aria-label="${esc(label)}" title="${esc(label)}" style="background:none;border:0;cursor:pointer;padding:0;font-size:var(--fs-sm);line-height:1;margin-inline-start:6px">${revealed ? "🙈" : "👁"}</button>`;
+  const action = t(revealed ? "spoiler.hide" : "spoiler.reveal");
+  // Nom accessible : action + match concerné. Valeurs null/souples filtrées :
+  // sans nom d'équipe exploitable, repli sur l'action seule.
+  const teams = [match.home?.name, match.away?.name]
+    .map((name) => String(name ?? "").trim())
+    .filter(Boolean);
+  const label = teams.length > 0 ? `${action} — ${teams.join(" - ")}` : action;
+  return `<button type="button" data-action="spoiler-reveal" data-match-id="${esc(match.id)}" aria-label="${esc(label)}" title="${esc(label)}" style="display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:0;background:none;border:0;cursor:pointer;font-size:var(--fs-md);line-height:1"><span aria-hidden="true">${revealed ? "🙈" : "👁"}</span>${spoilerHiddenScoreMarkup()}</button>`;
 }
 
-/** [Spoiler] Texte neutre du score masqué (traduit, jamais de chiffre). */
+/** [Spoiler] Libellé « Score masqué » (traduit, jamais de chiffre) : vit dans
+ *  le bouton de révélation/masquage, en classe visually-hidden — le nom
+ *  accessible du bouton est son aria-label (action + match). */
 function spoilerHiddenScoreMarkup() {
-  return `<span style="font-size:var(--fs-sm);color:var(--ink)">${esc(t("spoiler.hiddenScore"))}</span>`;
+  return `<span class="visually-hidden">${esc(t("spoiler.hiddenScore"))}</span>`;
 }
 
 /** [Spoiler] Clic sur [data-action="spoiler-reveal"] (liste ou bandeau, y
@@ -2334,15 +2352,16 @@ function matchRowMarkup(match) {
   // [Clock] live/ht : score + clock (data-match-id pour le tick 30 s),
   // .match-row__status vide. Autres statuts : comportement inchangé.
   const isClockRow = match.status === "live" || match.status === "ht";
-  // [Spoiler] Score/tirs au but masqués (réglage actif, match non révélé) :
-  // texte neutre traduit à la place du score + bouton de révélation/masquage
-  // DANS la cellule .match-row__score (style inline minimal ; AUCUN enfant
-  // direct ajouté à .match-row). La clock (minute) n'est pas un score : elle
-  // reste affichée pour les matchs live/ht.
+  // [Spoiler] Réglage actif et match avec score/tirs au but : le bouton de
+  // révélation/masquage est présent AVANT et APRÈS la révélation (il remasque
+  // le score, y compris pour les matchs terminés). Masqué : la cellule
+  // .match-row__score n'affiche QUE le bouton 👁 (≥ 24 × 24 px, centré ;
+  // « Score masqué » est dans le bouton en visually-hidden) — rien ne déborde
+  // de la colonne de 60 px. La clock (minute) n'est pas un score : elle reste
+  // affichée pour les matchs live/ht.
   const scoreHidden = matchScoreIsHidden(match);
-  const spoilerBtn = state.settings?.spoiler === true && matchHasHiddenScore(match)
-    ? spoilerButtonMarkup(match)
-    : "";
+  const spoilerActive = state.settings?.spoiler === true && matchHasHiddenScore(match);
+  const spoilerBtn = spoilerActive ? spoilerButtonMarkup(match) : "";
   // [Fiche match] id valide → la ligne devient cliquable (data-match-href +
   // curseur en style inline, aucun CSS ajouté) et le score/heure est un vrai
   // lien vers match.html?id=<id>&lang=<langue>. id invalide → rendu
@@ -2367,13 +2386,19 @@ function matchRowMarkup(match) {
   const matchLink = (innerHTML) => (matchUrl !== null
     ? `<a class="match-link" href="${esc(matchUrl)}" aria-label="${viewMatchAria}">${innerHTML}</a>`
     : innerHTML);
+  // [Spoiler] Masqué → cellule = bouton seul (centré par le flex de la
+  // cellule). Révélé → score + bouton empilés dans .match-row__center
+  // (colonne) : le score ne pousse jamais le bouton sous la cellule voisine,
+  // le bouton de masquage reste cliquable. Live/ht : la clock garde sa place.
   const scoreContent = upcomingNoScore
     ? matchLink(`<bdi dir="ltr" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi>`)
     : isClockRow
-      ? `<span class="match-row__center">${scoreHidden ? spoilerHiddenScoreMarkup() : matchLink(scoreMarkup(match))}<span class="match-row__clock" data-match-id="${esc(match.id)}">${matchClockMarkup(match)}</span>${spoilerBtn}</span>`
+      ? `<span class="match-row__center">${scoreHidden ? spoilerBtn : matchLink(scoreMarkup(match))}<span class="match-row__clock" data-match-id="${esc(match.id)}">${matchClockMarkup(match)}</span>${scoreHidden ? "" : spoilerBtn}</span>`
       : scoreHidden
-        ? `${spoilerHiddenScoreMarkup()}${spoilerBtn}`
-        : matchLink(scoreMarkup(match));
+        ? spoilerBtn
+        : spoilerActive
+          ? `<span class="match-row__center">${matchLink(scoreMarkup(match))}${spoilerBtn}</span>`
+          : matchLink(scoreMarkup(match));
   const statusContent = upcomingNoScore || isClockRow ? "" : statusMarkup(match);
   // [Fiche équipe] UN SEUL lien (logo + nom) par club via teamLinkMarkup() ;
   // les boutons étoile restent HORS du lien. Le nom n'est annoncé qu'une fois
@@ -3033,8 +3058,10 @@ function tickerRemoveClones(list) {
 }
 
 /** [Boucle infinie] Duplique une fois tous les <li> originaux en clones
- *  ajoutés à la fin : aria-hidden="true" et TOUS les boutons des clones en
- *  tabindex="-1" (hors tabulation). */
+ *  ajoutés à la fin : aria-hidden="true" et TOUS les <a href> ET <button>
+ *  des clones en tabindex="-1" (hors tabulation — les clones dupliquent un
+ *  contenu focusable masqué aux lecteurs d'écran ; les liens de pastille
+ *  <a> comme les boutons ne doivent pas recevoir le focus clavier). */
 function tickerAddClones(list) {
   const originals = [...list.children]
     .filter((el) => !el.classList.contains("score-pill--clone"));
@@ -3042,8 +3069,8 @@ function tickerAddClones(list) {
     const clone = li.cloneNode(true);
     clone.classList.add("score-pill--clone");
     clone.setAttribute("aria-hidden", "true");
-    clone.querySelectorAll("button").forEach((btn) => {
-      btn.setAttribute("tabindex", "-1");
+    clone.querySelectorAll("button, a[href]").forEach((el) => {
+      el.setAttribute("tabindex", "-1");
     });
     list.appendChild(clone);
   }
