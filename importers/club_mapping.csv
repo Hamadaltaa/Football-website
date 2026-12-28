@@ -1,0 +1,97 @@
+﻿div,source_name,club_name,country
+E0,Arsenal,Arsenal FC,England
+E0,Aston Villa,Aston Villa FC,England
+E0,Bournemouth,AFC Bournemouth,England
+E0,Brentford,Brentford FC,England
+E0,Brighton,Brighton & Hove Albion FC,England
+E0,Burnley,Burnley FC,England
+E0,Chelsea,Chelsea FC,England
+E0,Crystal Palace,Crystal Palace FC,England
+E0,Everton,Everton FC,England
+E0,Fulham,Fulham FC,England
+E0,Leeds,Leeds United FC,England
+E0,Liverpool,Liverpool FC,England
+E0,Man City,Manchester City FC,England
+E0,Man United,Manchester United FC,England
+E0,Newcastle,Newcastle United FC,England
+E0,Nott'm Forest,Nottingham Forest FC,England
+E0,Sunderland,Sunderland AFC,England
+E0,Tottenham,Tottenham Hotspur FC,England
+E0,West Ham,West Ham United FC,England
+E0,Wolves,Wolverhampton Wanderers FC,England
+SP1,Alaves,Deportivo Alavés,Spain
+SP1,Ath Bilbao,Athletic Club,Spain
+SP1,Ath Madrid,Club Atlético de Madrid,Spain
+SP1,Barcelona,FC Barcelona,Spain
+SP1,Betis,Real Betis Balompié,Spain
+SP1,Celta,RC Celta de Vigo,Spain
+SP1,Elche,Elche CF,Spain
+SP1,Espanol,RCD Espanyol de Barcelona,Spain
+SP1,Getafe,Getafe CF,Spain
+SP1,Girona,Girona FC,Spain
+SP1,Levante,Levante UD,Spain
+SP1,Mallorca,RCD Mallorca,Spain
+SP1,Osasuna,CA Osasuna,Spain
+SP1,Oviedo,Real Oviedo,Spain
+SP1,Real Madrid,Real Madrid CF,Spain
+SP1,Sevilla,Sevilla FC,Spain
+SP1,Sociedad,Real Sociedad de Fútbol,Spain
+SP1,Valencia,Valencia CF,Spain
+SP1,Vallecano,Rayo Vallecano de Madrid,Spain
+SP1,Villarreal,Villarreal CF,Spain
+D1,Augsburg,FC Augsburg,Germany
+D1,Bayern Munich,FC Bayern München,Germany
+D1,Dortmund,Borussia Dortmund,Germany
+D1,Ein Frankfurt,Eintracht Frankfurt,Germany
+D1,FC Koln,1. FC Köln,Germany
+D1,Freiburg,SC Freiburg,Germany
+D1,Hamburg,Hamburger SV,Germany
+D1,Heidenheim,1. FC Heidenheim 1846,Germany
+D1,Hoffenheim,TSG 1899 Hoffenheim,Germany
+D1,Leverkusen,Bayer 04 Leverkusen,Germany
+D1,M'gladbach,Borussia Mönchengladbach,Germany
+D1,Mainz,1. FSV Mainz 05,Germany
+D1,RB Leipzig,RB Leipzig,Germany
+D1,St Pauli,FC St. Pauli,Germany
+D1,Stuttgart,VfB Stuttgart,Germany
+D1,Union Berlin,1. FC Union Berlin,Germany
+D1,Werder Bremen,SV Werder Bremen,Germany
+D1,Wolfsburg,VfL Wolfsburg,Germany
+I1,Atalanta,Atalanta BC,Italy
+I1,Bologna,Bologna FC 1909,Italy
+I1,Cagliari,Cagliari Calcio,Italy
+I1,Como,Como 1907,Italy
+I1,Cremonese,US Cremonese,Italy
+I1,Fiorentina,ACF Fiorentina,Italy
+I1,Genoa,Genoa CFC,Italy
+I1,Inter,FC Internazionale Milano,Italy
+I1,Juventus,Juventus FC,Italy
+I1,Lazio,SS Lazio,Italy
+I1,Lecce,US Lecce,Italy
+I1,Milan,AC Milan,Italy
+I1,Napoli,SSC Napoli,Italy
+I1,Parma,Parma Calcio 1913,Italy
+I1,Pisa,Pisa SC,Italy
+I1,Roma,AS Roma,Italy
+I1,Sassuolo,US Sassuolo Calcio,Italy
+I1,Torino,Torino FC,Italy
+I1,Udinese,Udinese Calcio,Italy
+I1,Verona,Hellas Verona FC,Italy
+F1,Angers,Angers SCO,France
+F1,Auxerre,AJ Auxerre,France
+F1,Brest,Stade Brestois 29,France
+F1,Le Havre,Le Havre AC,France
+F1,Lens,RC Lens,France
+F1,Lille,LOSC Lille,France
+F1,Lorient,FC Lorient,France
+F1,Lyon,Olympique Lyonnais,France
+F1,Marseille,Olympique de Marseille,France
+F1,Metz,FC Metz,France
+F1,Monaco,AS Monaco FC,Monaco
+F1,Nantes,FC Nantes,France
+F1,Nice,OGC Nice,France
+F1,Paris FC,Paris FC,France
+F1,Paris SG,Paris Saint-Germain FC,France
+F1,Rennes,Stade Rennais FC,France
+F1,Strasbourg,RC Strasbourg Alsace,France
+F1,Toulouse,Toulouse FC,France
