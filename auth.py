@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import os
 import secrets
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
+import httpx
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -34,6 +37,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION = timedelta(days=7)
 JWT_MIN_SECRET_LENGTH = 32
+PASSWORD_RESET_EXPIRATION = timedelta(minutes=30)
 
 _password_hasher = PasswordHasher()
 # Faux hash pré-calculé au chargement du module pour égaliser le temps de réponse
@@ -64,8 +68,16 @@ REGISTER_RATE_LIMIT_MAX = _env_positive_int("REGISTER_RATE_LIMIT_MAX", 5)
 REGISTER_RATE_LIMIT_WINDOW_SECONDS = _env_positive_int(
     "REGISTER_RATE_LIMIT_WINDOW_SECONDS", 3600
 )
-# La purge est faite par clé selon son namespace (login : 15 min, inscription :
-# 1 h par défaut) dans _purge_rate_limit_locked.
+
+FORGOT_IP_RATE_LIMIT_MAX = 5
+FORGOT_IP_RATE_LIMIT_WINDOW_SECONDS = 3600
+FORGOT_EMAIL_RATE_LIMIT_MAX = 3
+FORGOT_EMAIL_RATE_LIMIT_WINDOW_SECONDS = 3600
+FORGOT_TOTAL_RATE_LIMIT_MAX = 80
+FORGOT_TOTAL_RATE_LIMIT_WINDOW_SECONDS = 86400
+RESET_IP_RATE_LIMIT_MAX = 10
+RESET_IP_RATE_LIMIT_WINDOW_SECONDS = 900
+# La purge est faite par clé selon son namespace dans _purge_rate_limit_locked.
 
 _rate_limit_lock = threading.Lock()
 _login_failures: dict[tuple[str, str], list[float]] = {}
@@ -128,6 +140,27 @@ class DeleteAccountRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class ForgotPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    email: EmailStr
+    lang: Literal["fr", "en", "ar"] = "fr"
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+
+class ResetPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    token: str
+    password: str = Field(min_length=8, max_length=128)
+
+
 # ---------------------------------------------------------------------------
 # Erreurs
 # ---------------------------------------------------------------------------
@@ -155,6 +188,22 @@ def _invalid_password_error() -> HTTPException:
 
 def _rate_limited_error() -> HTTPException:
     return _error(429, "RATE_LIMITED", "Trop de tentatives. Réessaie dans quelques minutes.")
+
+
+def _mail_unavailable_error() -> HTTPException:
+    return _error(
+        503,
+        "MAIL_UNAVAILABLE",
+        "Le service d'envoi d'e-mails est indisponible pour le moment.",
+    )
+
+
+def _reset_invalid_error() -> HTTPException:
+    return _error(
+        400,
+        "RESET_INVALID",
+        "Ce lien de réinitialisation est invalide ou expiré.",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -203,6 +252,33 @@ def create_access_token(user_id: int) -> str:
         "exp": int((now + JWT_EXPIRATION).timestamp()),
     }
     return jwt.encode(payload, _get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+
+def _derive_password_reset_key(password_hash: str) -> str:
+    """Dérive une clé HS256 liée au hash du mot de passe.
+
+    Le secret JWT seul ne signe jamais les jetons de réinitialisation : un
+    changement de mot de passe invalide donc immédiatement les anciens jetons.
+    """
+    jwt_secret = _get_jwt_secret()
+    return hmac.new(
+        jwt_secret.encode("utf-8"),
+        ("password-reset:" + password_hash).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _create_password_reset_token(user_id: int, password_hash: str) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),
+        "exp": int((now + PASSWORD_RESET_EXPIRATION).timestamp()),
+    }
+    return jwt.encode(
+        payload,
+        _derive_password_reset_key(password_hash),
+        algorithm=JWT_ALGORITHM,
+    )
 
 
 def _read_user_id_from_token(token: str) -> int:
@@ -275,14 +351,21 @@ def _maybe_purge_rate_limit_locked(now: float) -> None:
         _last_rate_limit_purge = now
 
 
+def _rate_limit_window_for_namespace(namespace: str) -> float:
+    windows: dict[str, float] = {
+        "register": REGISTER_RATE_LIMIT_WINDOW_SECONDS,
+        "forgot_ip": FORGOT_IP_RATE_LIMIT_WINDOW_SECONDS,
+        "forgot_email": FORGOT_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+        "forgot_total": FORGOT_TOTAL_RATE_LIMIT_WINDOW_SECONDS,
+        "reset_ip": RESET_IP_RATE_LIMIT_WINDOW_SECONDS,
+    }
+    return windows.get(namespace, RATE_LIMIT_WINDOW_SECONDS)
+
+
 def _purge_rate_limit_locked(now: float) -> None:
     expired_keys: list[tuple[str, str]] = []
     for key, timestamps in _login_failures.items():
-        window_seconds = (
-            REGISTER_RATE_LIMIT_WINDOW_SECONDS
-            if key[0] == "register"
-            else RATE_LIMIT_WINDOW_SECONDS
-        )
+        window_seconds = _rate_limit_window_for_namespace(key[0])
         cutoff = now - window_seconds
         fresh = [ts for ts in timestamps if ts > cutoff]
         if fresh:
@@ -345,6 +428,48 @@ def _check_and_record_rate_limit(
             raise _rate_limited_error()
         fresh.append(now)
         _login_failures[key] = fresh
+
+
+def _consume_rate_limit_if_below(
+    key: tuple[str, str], *, max_entries: int, window_seconds: float
+) -> bool:
+    """Enregistre une tentative seulement si le quota n'est pas atteint.
+
+    Retourne True si la tentative a été enregistrée, False sinon. Atomique
+    sous _rate_limit_lock.
+    """
+    now = time.monotonic()
+    with _rate_limit_lock:
+        _maybe_purge_rate_limit_locked(now)
+        fresh = _fresh_timestamps_locked(key, now, window_seconds)
+        if len(fresh) >= max_entries:
+            return False
+        fresh.append(now)
+        if len(fresh) > max_entries * 2:
+            fresh = fresh[-max_entries:]
+        _login_failures[key] = fresh
+        return True
+
+
+def _consume_rate_limits_if_below(
+    limits: list[tuple[tuple[str, str], int, float]],
+) -> bool:
+    """Vérifie puis enregistre plusieurs clés atomiquement (tout ou rien)."""
+    now = time.monotonic()
+    with _rate_limit_lock:
+        _maybe_purge_rate_limit_locked(now)
+        prepared: list[tuple[tuple[str, str], list[float], int]] = []
+        for key, max_entries, window_seconds in limits:
+            fresh = _fresh_timestamps_locked(key, now, window_seconds)
+            if len(fresh) >= max_entries:
+                return False
+            prepared.append((key, fresh, max_entries))
+        for key, fresh, max_entries in prepared:
+            fresh.append(now)
+            if len(fresh) > max_entries * 2:
+                fresh = fresh[-max_entries:]
+            _login_failures[key] = fresh
+        return True
 
 
 def _check_login_rate_limit(key: tuple[str, str]) -> None:
@@ -543,4 +668,142 @@ def delete_account(request: Request, raw_body: bytes = Depends(_read_raw_body)) 
         session.delete(user)
 
     _reset_login_rate_limit(rate_key)
+    return Response(status_code=204)
+
+
+async def _send_password_reset_email(
+    relay_url: str,
+    relay_secret: str,
+    email: str,
+    token: str,
+    lang: str,
+) -> None:
+    """Envoie le jeton de réinitialisation via le relais mail (tâche de fond)."""
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=10.0) as client:
+            response = await client.post(
+                relay_url,
+                json={
+                    "secret": relay_secret,
+                    "to": email,
+                    "token": token,
+                    "lang": lang,
+                },
+            )
+            body = response.json()
+        if not isinstance(body, dict) or body.get("ok") is not True:
+            logger.warning("Échec générique de l'envoi d'e-mail de réinitialisation.")
+    except Exception:
+        # Journal générique uniquement : jamais d'e-mail, de jeton, de secret,
+        # d'URL du relais ni de message d'exception httpx (qui peut contenir l'URL).
+        logger.warning("Échec générique de l'envoi d'e-mail de réinitialisation.")
+
+
+@router.post("/forgot", status_code=202)
+def forgot_password(
+    request: Request,
+    payload: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
+    relay_url = (os.getenv("MAIL_RELAY_URL") or "").strip()
+    relay_secret = (os.getenv("MAIL_RELAY_SECRET") or "").strip()
+    # Contrôle d'infrastructure avant toute limitation et tout accès DB.
+    if not relay_url or not relay_secret:
+        raise _mail_unavailable_error()
+
+    _check_and_record_rate_limit(
+        ("forgot_ip", _client_ip(request)),
+        max_entries=FORGOT_IP_RATE_LIMIT_MAX,
+        window_seconds=FORGOT_IP_RATE_LIMIT_WINDOW_SECONDS,
+    )
+
+    # Quotas silencieux (toujours 202) par e-mail et global.
+    allowed = _consume_rate_limits_if_below(
+        [
+            (
+                ("forgot_email", payload.email),
+                FORGOT_EMAIL_RATE_LIMIT_MAX,
+                FORGOT_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+            ),
+            (
+                ("forgot_total", "global"),
+                FORGOT_TOTAL_RATE_LIMIT_MAX,
+                FORGOT_TOTAL_RATE_LIMIT_WINDOW_SECONDS,
+            ),
+        ]
+    )
+    if not allowed:
+        return {"ok": True}
+
+    with db.session_scope() as session:
+        user = session.scalar(select(db.User).where(db.User.email == payload.email))
+        user_id = user.id if user is not None else None
+        password_hash = user.password_hash if user is not None else None
+
+    # Réponse identique que le compte existe ou non.
+    if user_id is not None and password_hash is not None:
+        token = _create_password_reset_token(user_id, password_hash)
+        background_tasks.add_task(
+            _send_password_reset_email,
+            relay_url,
+            relay_secret,
+            payload.email,
+            token,
+            payload.lang,
+        )
+    return {"ok": True}
+
+
+@router.post("/reset", status_code=204)
+def reset_password(request: Request, payload: ResetPasswordRequest) -> Response:
+    _check_and_record_rate_limit(
+        ("reset_ip", _client_ip(request)),
+        max_entries=RESET_IP_RATE_LIMIT_MAX,
+        window_seconds=RESET_IP_RATE_LIMIT_WINDOW_SECONDS,
+    )
+
+    # Lecture du sujet sans vérifier la signature pour retrouver le compte.
+    try:
+        unverified = jwt.decode(
+            payload.token,
+            options={
+                "verify_signature": False,
+                "verify_exp": False,
+                "verify_aud": False,
+                "verify_iss": False,
+            },
+        )
+    except (jwt.PyJWTError, TypeError, ValueError):
+        raise _reset_invalid_error() from None
+
+    subject = unverified.get("sub") if isinstance(unverified, dict) else None
+    if not isinstance(subject, str) or not (
+        subject.isascii() and subject.isdigit() and len(subject) <= 9
+    ):
+        raise _reset_invalid_error()
+    user_id = int(subject)
+    if user_id <= 0:
+        raise _reset_invalid_error()
+
+    with db.session_scope() as session:
+        user = session.get(db.User, user_id)
+        if user is None:
+            raise _reset_invalid_error()
+
+        # Vérification complète avec la clé dérivée du hash actuel du compte.
+        try:
+            verified = jwt.decode(
+                payload.token,
+                _derive_password_reset_key(user.password_hash),
+                algorithms=[JWT_ALGORITHM],
+                options={"require": ["exp", "sub"]},
+            )
+        except (jwt.PyJWTError, TypeError, ValueError):
+            raise _reset_invalid_error() from None
+
+        if not isinstance(verified, dict) or verified.get("sub") != subject:
+            raise _reset_invalid_error()
+
+        user.password_hash = _hash_password(payload.password)
+
     return Response(status_code=204)
