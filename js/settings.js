@@ -79,6 +79,18 @@
       "settings.compError": "Impossible de charger les compétitions.",
       "settings.compPosition": "{name} : position {pos} sur {total}",
       "settings.resetDone": "Réglages réinitialisés.",
+      "settings.accountTitle": "Mon compte",
+      "settings.deleteAccount": "Supprimer mon compte",
+      "settings.deleteWarning": "Cette action est définitive. Tes favoris restent sur cet appareil.",
+      "settings.deletePassword": "Mot de passe",
+      "settings.deleteYes": "Supprimer définitivement",
+      "settings.signedIn": "Connecté : {name} ({email})",
+      "settings.deleted": "Compte supprimé",
+      "settings.passwordRequired": "Saisis ton mot de passe.",
+      "settings.wrongPassword": "Mot de passe incorrect",
+      "settings.rateLimited": "Trop de tentatives. Réessaie dans quelques minutes.",
+      "settings.sessionExpired": "Session expirée. Reconnecte-toi.",
+      "settings.networkError": "Suppression impossible pour le moment. Réessaie.",
       "settings.error": "Une erreur est survenue.",
       "settings.bootError": "L'application n'a pas pu démarrer. Actualise la page."
     },
@@ -134,6 +146,18 @@
       "settings.compError": "Could not load competitions.",
       "settings.compPosition": "{name}: position {pos} of {total}",
       "settings.resetDone": "Settings reset.",
+      "settings.accountTitle": "My account",
+      "settings.deleteAccount": "Delete my account",
+      "settings.deleteWarning": "This action is permanent. Your favorites stay on this device.",
+      "settings.deletePassword": "Password",
+      "settings.deleteYes": "Delete permanently",
+      "settings.signedIn": "Signed in: {name} ({email})",
+      "settings.deleted": "Account deleted",
+      "settings.passwordRequired": "Enter your password.",
+      "settings.wrongPassword": "Incorrect password",
+      "settings.rateLimited": "Too many attempts. Try again in a few minutes.",
+      "settings.sessionExpired": "Session expired. Sign in again.",
+      "settings.networkError": "Account deletion is unavailable right now. Try again.",
       "settings.error": "An error occurred.",
       "settings.bootError": "The app could not start. Refresh the page."
     },
@@ -189,6 +213,18 @@
       "settings.compError": "تعذّر تحميل البطولات.",
       "settings.compPosition": "{name}: المرتبة {pos} من {total}",
       "settings.resetDone": "تمت إعادة تعيين الإعدادات.",
+      "settings.accountTitle": "حسابي",
+      "settings.deleteAccount": "حذف حسابي",
+      "settings.deleteWarning": "هذا الإجراء نهائي. تبقى مفضلاتك على هذا الجهاز.",
+      "settings.deletePassword": "كلمة المرور",
+      "settings.deleteYes": "حذف نهائيًا",
+      "settings.signedIn": "متصل: {name} ({email})",
+      "settings.deleted": "تم حذف الحساب",
+      "settings.passwordRequired": "أدخل كلمة المرور.",
+      "settings.wrongPassword": "كلمة المرور غير صحيحة",
+      "settings.rateLimited": "محاولات كثيرة جدًا. أعد المحاولة بعد بضع دقائق.",
+      "settings.sessionExpired": "انتهت الجلسة. سجّل الدخول مرة أخرى.",
+      "settings.networkError": "تعذّر حذف الحساب حاليًا. أعد المحاولة.",
       "settings.error": "حدث خطأ.",
       "settings.bootError": "تعذّر تشغيل التطبيق. حدّث الصفحة."
     }
@@ -211,6 +247,7 @@
   var pushedByUs = false;
   var savedScroll = 0;
   var clubsLoadAttempted = false;
+  var deleteBusy = false; // suppression de compte en cours (bloque les doubles envois)
 
   // Cache des éléments + groupes de radios
   var els = {};
@@ -646,6 +683,8 @@
      ---------------------------------------------------------------------- */
   function renderAll() {
     applyI18n();
+    // Carte compte : mise à jour indépendamment du reste (avant tout retour anticipé).
+    renderAccountCard();
     var settings;
     try {
       settings = window.Pitchside.getSettings();
@@ -745,6 +784,151 @@
   /* ----------------------------------------------------------------------
      10. Actions — favoris, compétitions, interrupteurs, radios, réinitialisation
      ---------------------------------------------------------------------- */
+  /* --- Carte « Mon compte » + suppression de compte --------------------- */
+
+  /** Renvoie la copie utilisateur { displayName, email } ou null. Ne lève jamais. */
+  function getUserSafe() {
+    try {
+      if (window.Pitchside && typeof window.Pitchside.getUser === "function") {
+        var user = window.Pitchside.getUser();
+        if (user && typeof user === "object") return user;
+      }
+    } catch (err) { /* ignore */ }
+    return null;
+  }
+
+  function setDeleteError(message) {
+    els.deleteError.textContent = message;
+    els.deleteError.hidden = false;
+  }
+
+  function clearDeleteError() {
+    els.deleteError.textContent = "";
+    els.deleteError.hidden = true;
+  }
+
+  /** Vide le mot de passe et referme/réinitialise le formulaire de suppression. */
+  function resetDeleteForm() {
+    els.deleteForm.hidden = true;
+    els.deletePassword.value = "";
+    clearDeleteError();
+  }
+
+  /** Ferme le formulaire et rend le focus au bouton, sauf si la carte est cachée. */
+  function closeDeleteForm() {
+    resetDeleteForm();
+    if (els.account && !els.account.hidden && els.delete) els.delete.focus();
+  }
+
+  /** Message « Connecté : {nom} ({email}) » construit UNIQUEMENT via
+   *  createElement/textContent : nom et e-mail chacun dans un <bdi>. */
+  function renderAccountUser(user) {
+    var template = t("settings.signedIn");
+    var parts = template.split(/\{(name|email)\}/);
+    var nameBdi = document.createElement("bdi");
+    nameBdi.textContent = user.displayName == null ? "" : String(user.displayName);
+    var emailBdi = document.createElement("bdi");
+    emailBdi.textContent = user.email == null ? "" : String(user.email);
+    els.accountUser.replaceChildren();
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] === "{name}") els.accountUser.appendChild(nameBdi);
+      else if (parts[i] === "{email}") els.accountUser.appendChild(emailBdi);
+      else if (parts[i] !== "") els.accountUser.appendChild(document.createTextNode(parts[i]));
+    }
+  }
+
+  /** Resynchronise la carte compte : visible seulement si getUser() != null.
+   *  Si l'utilisateur devient null : vider le mot de passe, masquer et
+   *  réinitialiser le formulaire et l'erreur (sans focaliser un bouton caché). */
+  function renderAccountCard() {
+    if (!els.account) return;
+    var user = getUserSafe();
+    if (!user) {
+      els.account.hidden = true;
+      els.accountUser.replaceChildren();
+      resetDeleteForm();
+      return;
+    }
+    els.account.hidden = false;
+    renderAccountUser(user);
+  }
+
+  function onDeleteClick() {
+    clearDeleteError();
+    els.deleteForm.hidden = false;
+    els.deletePassword.focus();
+  }
+
+  /** Traite le résultat de deleteAccount : { ok: true } ou { ok: false, error }. */
+  function handleDeleteResult(result) {
+    if (result && result.ok === true) {
+      resetDeleteForm();
+      renderAccountCard(); // la carte doit être masquée (déconnexion via l'API)
+      announce(t("settings.deleted"));
+      if (isOpen && els.title) els.title.focus();
+      return;
+    }
+    var error = result ? result.error : null;
+    if (error === "password") {
+      setDeleteError(t("settings.wrongPassword"));
+      els.deletePassword.value = "";
+      if (!els.deleteForm.hidden) els.deletePassword.focus();
+      return;
+    }
+    if (error === "rateLimited") {
+      setDeleteError(t("settings.rateLimited"));
+      return;
+    }
+    if (error === "session") {
+      resetDeleteForm(); // la session a pu déclencher la déconnexion (pitchside:change)
+      announce(t("settings.sessionExpired"));
+      if (isOpen && els.title) els.title.focus();
+      return;
+    }
+    // network, valeur inconnue, exception : message générique
+    setDeleteError(t("settings.networkError"));
+  }
+
+  function onDeleteSubmit(event) {
+    event.preventDefault();
+    if (deleteBusy) return;
+    var password = els.deletePassword.value; // lu au moment de l'envoi
+    clearDeleteError();
+    if (!password) {
+      setDeleteError(t("settings.passwordRequired"));
+      els.deletePassword.focus();
+      return;
+    }
+    deleteBusy = true;
+    els.deleteYes.disabled = true;
+    els.deleteCancel.disabled = true;
+    var promise;
+    try {
+      promise = window.Pitchside.deleteAccount(password);
+    } catch (err) {
+      promise = Promise.reject(err);
+    }
+    var finish = function () {
+      // TOUJOURS exécuté : succès, erreur ou exception, formulaire fermé entre-temps.
+      deleteBusy = false;
+      els.deleteYes.disabled = false;
+      els.deleteCancel.disabled = false;
+    };
+    Promise.resolve(promise).then(function (result) {
+      try {
+        handleDeleteResult(result);
+      } finally {
+        finish();
+      }
+    }, function () {
+      try {
+        handleDeleteResult({ ok: false, error: "network" });
+      } finally {
+        finish();
+      }
+    });
+  }
+
   function focusClubButton(clubId) {
     var buttons = toArray(els.clubResults.querySelectorAll("[data-club-id]"));
     for (var i = 0; i < buttons.length; i++) {
@@ -1008,6 +1192,8 @@
     isOpen = false;
     hideView();
     if (els.resetConfirm && !els.resetConfirm.hidden) els.resetConfirm.hidden = true;
+    // Vide le mot de passe et réinitialise le formulaire de suppression (sans focaliser de caché).
+    if (els.deleteForm) resetDeleteForm();
     window.scrollTo(0, savedScroll);
     if (restoreFocus && focusIn && els.gear) els.gear.focus();
   }
@@ -1036,6 +1222,12 @@
     if (!isOpen) return; // vue fermée : rien à faire ici (app.js gère la modale)
     var modal = document.getElementById("auth-modal");
     if (modal && !modal.hidden) return; // modale visible : app.js la referme
+    if (els.deleteForm && !els.deleteForm.hidden) {
+      // Formulaire de suppression visible : Échap le referme en premier.
+      event.preventDefault();
+      closeDeleteForm();
+      return;
+    }
     if (els.resetConfirm && !els.resetConfirm.hidden) {
       event.preventDefault();
       closeResetConfirm();
@@ -1104,6 +1296,14 @@
     els.resetConfirm = document.getElementById("settings-reset-confirm");
     els.resetYes = document.getElementById("settings-reset-confirm-yes");
     els.resetCancel = document.getElementById("settings-reset-cancel");
+    els.account = document.getElementById("settings-account");
+    els.accountUser = document.getElementById("settings-account-user");
+    els.delete = document.getElementById("settings-delete");
+    els.deleteForm = document.getElementById("settings-delete-form");
+    els.deletePassword = document.getElementById("settings-delete-password");
+    els.deleteError = document.getElementById("settings-delete-error");
+    els.deleteYes = document.getElementById("settings-delete-yes");
+    els.deleteCancel = document.getElementById("settings-delete-cancel");
     speedRadios = toArray(document.querySelectorAll('input[name="settings-ticker-speed"]'));
     langRadios = toArray(document.querySelectorAll('input[name="settings-lang"]'));
   }
@@ -1137,6 +1337,11 @@
     els.reset.addEventListener("click", onResetClick);
     els.resetCancel.addEventListener("click", closeResetConfirm);
     els.resetYes.addEventListener("click", onResetConfirmYes);
+
+    // Suppression de compte
+    els.delete.addEventListener("click", onDeleteClick);
+    els.deleteCancel.addEventListener("click", closeDeleteForm);
+    els.deleteForm.addEventListener("submit", onDeleteSubmit);
   }
 
   /* ----------------------------------------------------------------------

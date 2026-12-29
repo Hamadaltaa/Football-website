@@ -29,6 +29,7 @@ const API_CONFIG = {
     register: "/api/auth/register",
     login: "/api/auth/login",
     me: "/api/auth/me",
+    delete: "/api/auth/delete",
   },
   /** Favoris du compte (objet séparé, hors endpoints). */
   favorites: "/api/favorites",
@@ -1061,6 +1062,9 @@ async function handleAuthSubmit(event) {
     const passwordInput = $("#auth-password");
     if (passwordInput) passwordInput.value = "";
     authModalClose();
+    // [API] Connexion/inscription réussie : une seule émission
+    // « pitchside:change » par geste (detail inchangé).
+    emitPitchsideChange();
     // Jeton enregistré : synchronise les favoris du compte avec l'appareil.
     syncAfterLogin();
   } catch (error) {
@@ -1085,6 +1089,10 @@ async function handleAuthSubmit(event) {
 }
 
 function handleAuthLogout() {
+  // [API] N'émet « pitchside:change » que si un utilisateur était connecté
+  // avant la déconnexion (pas d'événement parasite : aucune session, restore
+  // en 401 sans utilisateur, deleteAccount sans jeton).
+  const hadUser = !!state.auth.user;
   setToken(null);
   state.auth.user = null;
   renderAuthHeader();
@@ -1094,6 +1102,7 @@ function handleAuthLogout() {
   timers.favoritesPush = null;
   state.favoritesSync = "idle";
   renderFavorites();
+  if (hadUser) emitPitchsideChange();
 }
 
 /** Au démarrage : si un jeton existe, on valide via /me.
@@ -1114,8 +1123,13 @@ async function restoreAuthSession() {
     if (getToken() !== token) return;
   }
   renderAuthHeader();
-  // Compte confirmé : le serveur fait foi pour les favoris (sans fusion, sans PUT).
-  if (state.auth.user) syncOnRestore();
+  if (state.auth.user) {
+    // [API] Session restaurée avec utilisateur : une seule émission
+    // « pitchside:change » (en 401 sans utilisateur, aucune session → rien).
+    emitPitchsideChange();
+    // Compte confirmé : le serveur fait foi pour les favoris (sans fusion, sans PUT).
+    syncOnRestore();
+  }
 }
 
 /** [3] Statuts distincts, plus de confusion cancelled/abandoned/suspended/postponed. */
@@ -4417,6 +4431,71 @@ function pitchsideCompetitions() {
   return codes.map((code) => ({ code, name: loc(LEAGUE_NAMES[code]) || code }));
 }
 
+/** [API] getUser : null si déconnecté ; sinon une COPIE { displayName, email }
+ *  (jamais la référence interne de l'utilisateur). */
+function pitchsideGetUser() {
+  const user = state.auth.user;
+  if (!user) return null;
+  return {
+    displayName: authDisplayName(user),
+    email: String(user.email ?? ""),
+  };
+}
+
+/** [API] deleteAccount : supprime le compte via POST /api/auth/delete avec le
+ *  mot de passe en corps JSON. Utilise requestText directement (pas
+ *  apiRequest : le succès est un 204 sans corps, que apiRequest rejetterait
+ *  en « invalid »). Renvoie TOUJOURS une Promise résolue (jamais rejetée) en
+ *  {ok: true} ou {ok: false, error} avec error ∈ "password" | "rateLimited" |
+ *  "session" | "network". Le mot de passe n'est jamais loggé, stocké, ni mis
+ *  dans une erreur. L'émission « pitchside:change » est laissée à
+ *  handleAuthLogout (une seule fois par geste) : deleteAccount n'émet rien. */
+async function pitchsideDeleteAccount(password) {
+  try {
+    const token = getToken();
+    if (!token) {
+      // Pas de session : déconnexion locale (n'émet que si un utilisateur
+      // était connecté, ce qui n'est normalement pas le cas ici).
+      handleAuthLogout();
+      return { ok: false, error: "session" };
+    }
+    const { response, text } = await requestText(
+      `${API_CONFIG.baseUrl}${API_CONFIG.auth.delete}`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ password }),
+      },
+    );
+    if (response.ok) {
+      // 204 : compte supprimé ; la déconnexion locale émet l'événement
+      // (les favoris de l'appareil sont conservés).
+      handleAuthLogout();
+      return { ok: true };
+    }
+    if (response.status === 401) {
+      handleAuthLogout();
+      return { ok: false, error: "session" };
+    }
+    if (response.status === 403
+        && extractErrorCode(text) === "INVALID_PASSWORD") {
+      return { ok: false, error: "password" };
+    }
+    if (response.status === 429) {
+      return { ok: false, error: "rateLimited" };
+    }
+    return { ok: false, error: "network" };
+  } catch {
+    // Réseau, timeout, abort, parsing : jamais de rejet, jamais de déconnexion
+    // locale (la session peut rester valide côté serveur).
+    return { ok: false, error: "network" };
+  }
+}
+
 /** API publique — toujours exposée, dès l'exécution du script. */
 window.Pitchside = {
   getSettings() {
@@ -4448,6 +4527,16 @@ window.Pitchside = {
   },
   competitions() {
     return pitchsideCompetitions();
+  },
+  /** Renvoie une copie { displayName, email } de l'utilisateur connecté,
+   *  ou null si déconnecté. */
+  getUser() {
+    return pitchsideGetUser();
+  },
+  /** Supprime le compte (mot de passe en paramètre). Renvoie toujours une
+   *  Promise résolue : {ok: true} ou {ok: false, error}. Ne rejette jamais. */
+  deleteAccount(password) {
+    return pitchsideDeleteAccount(password);
   },
 };
 

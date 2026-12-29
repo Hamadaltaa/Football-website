@@ -359,6 +359,29 @@
             </div>
           </div>
         </section>
+
+        <!-- Carte : Mon compte (visible si connecté) -->
+        <section id="settings-account" class="settings-card" aria-labelledby="settings-account-title" hidden>
+          <h2 id="settings-account-title" class="settings-card__title" data-settings-i18n="settings.accountTitle">Mon compte</h2>
+          <p class="settings-reset__message" id="settings-account-user"></p>
+
+          <div class="settings-reset">
+            <button type="button" id="settings-delete" class="btn btn--ghost settings-reset__button" data-settings-i18n="settings.deleteAccount">Supprimer mon compte</button>
+            <form id="settings-delete-form" class="settings-reset__confirm" novalidate hidden>
+              <p class="settings-reset__message" id="settings-delete-warning" data-settings-i18n="settings.deleteWarning">Cette action est définitive. Tes favoris restent sur cet appareil.</p>
+              <div class="field">
+                <label for="settings-delete-password" data-settings-i18n="settings.deletePassword">Mot de passe</label>
+                <input id="settings-delete-password" type="password" maxlength="128" autocomplete="current-password" aria-describedby="settings-delete-warning settings-delete-error">
+              </div>
+              <p class="form-error" id="settings-delete-error" role="alert" hidden></p>
+              <div class="settings-reset__actions">
+                <button type="submit" id="settings-delete-yes" class="btn btn--solid" data-settings-i18n="settings.deleteYes">Supprimer définitivement</button>
+                <button type="button" id="settings-delete-cancel" class="btn btn--ghost" data-settings-i18n="settings.resetCancel">Annuler</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
       </div>
     </div>
   </section>
