@@ -428,6 +428,12 @@
           <label for="auth-password" data-i18n="auth.password">Mot de passe</label>
           <input id="auth-password" type="password" maxlength="128" autocomplete="current-password">
         </div>
+        <!-- « Mot de passe oublié » : visible uniquement sur l'onglet Connexion
+             (renderAuthModal dans js/app.js pilote hidden). Zone tactile ≥ 24×24 px
+             via le style inline, sur le modèle de #auth-legal a (WCAG 2.5.8). -->
+        <p class="field__hint" id="auth-forgot-wrap">
+                    <a href="./reset.html" id="auth-forgot" data-i18n="auth.forgot">Mot de passe oublié ?</a>
+        </p>
         <p class="field__hint" id="auth-legal" hidden>
           <span data-i18n="auth.legal.prefix">En créant un compte, tu acceptes la</span>
           <a href="./privacy.html" target="_blank" rel="noopener" data-i18n="auth.legal.link">politique de confidentialité</a>.

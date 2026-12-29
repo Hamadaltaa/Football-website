@@ -134,6 +134,7 @@ const I18N = {
     "auth.email": "Adresse e-mail",
     "auth.password": "Mot de passe",
     "auth.passwordHint": "8 caractères minimum",
+    "auth.forgot": "Mot de passe oublié ?",
     "auth.legal.prefix": "En créant un compte, tu acceptes la",
     "auth.legal.link": "politique de confidentialité",
     "auth.submit.login": "Se connecter",
@@ -245,6 +246,7 @@ const I18N = {
     "auth.email": "Email address",
     "auth.password": "Password",
     "auth.passwordHint": "8 characters minimum",
+    "auth.forgot": "Forgot password?",
     "auth.legal.prefix": "By creating an account, you agree to the",
     "auth.legal.link": "privacy policy",
     "auth.submit.login": "Log in",
@@ -355,6 +357,7 @@ const I18N = {
     "auth.email": "البريد الإلكتروني",
     "auth.password": "كلمة المرور",
     "auth.passwordHint": "8 أحرف على الأقل",
+    "auth.forgot": "هل نسيت كلمة المرور؟",
     "auth.legal.prefix": "بإنشاء حساب، فإنك توافق على",
     "auth.legal.link": "سياسة الخصوصية",
     "auth.submit.login": "دخول",
@@ -914,6 +917,9 @@ function renderAuthModal() {
   const error = $("#auth-error");
   const legal = $("#auth-legal");
   if (legal) legal.hidden = tab !== "register";
+  // Lien « Mot de passe oublié » : réservé à l'onglet Connexion.
+  const forgot = $("#auth-forgot-wrap");
+  if (forgot) forgot.hidden = tab !== "login";
   if (title) {
     title.textContent = t(tab === "register" ? "auth.title.register" : "auth.title.login");
   }
