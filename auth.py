@@ -62,6 +62,8 @@ def _env_positive_int(name: str, default: int) -> int:
 
 RATE_LIMIT_MAX_FAILURES = 5
 RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+LOGIN_ACCOUNT_RATE_LIMIT_MAX = 30
+LOGIN_ACCOUNT_RATE_LIMIT_WINDOW_SECONDS = 3600
 RATE_LIMIT_PURGE_INTERVAL_SECONDS = 60
 
 REGISTER_RATE_LIMIT_MAX = _env_positive_int("REGISTER_RATE_LIMIT_MAX", 5)
@@ -244,12 +246,26 @@ def _get_jwt_secret() -> str:
         return _fallback_jwt_secret
 
 
-def create_access_token(user_id: int) -> str:
+def _session_password_version(password_hash: str) -> str:
+    """Empreinte courte du hash de mot de passe liée au secret JWT.
+
+    Une session n'est valide que pour le hash de mot de passe courant : changer
+    ou réinitialiser le mot de passe invalide donc les anciens jetons.
+    """
+    return hmac.new(
+        _get_jwt_secret().encode("utf-8"),
+        ("session:" + password_hash).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:32]
+
+
+def create_access_token(user_id: int, password_hash: str) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "iat": int(now.timestamp()),
         "exp": int((now + JWT_EXPIRATION).timestamp()),
+        "pv": _session_password_version(password_hash),
     }
     return jwt.encode(payload, _get_jwt_secret(), algorithm=JWT_ALGORITHM)
 
@@ -295,9 +311,26 @@ def _read_user_id_from_token(token: str) -> int:
         user_id = int(subject)
         if user_id <= 0:
             raise ValueError("Sujet du jeton invalide.")
-        return user_id
     except (jwt.PyJWTError, ValueError, TypeError):
         raise _token_invalid_error()
+
+    token_password_version = payload.get("pv")
+    if not isinstance(token_password_version, str):
+        raise _token_invalid_error()
+
+    # Les erreurs DB autres qu'un compte absent doivent remonter telles quelles.
+    with db.session_scope() as session:
+        user = session.get(db.User, user_id)
+        if user is None:
+            raise _token_invalid_error()
+        expected_password_version = _session_password_version(user.password_hash)
+
+    if not hmac.compare_digest(
+        token_password_version.encode("utf-8"),
+        expected_password_version.encode("utf-8"),
+    ):
+        raise _token_invalid_error()
+    return user_id
 
 
 def _extract_bearer_token(request: Request) -> str:
@@ -354,6 +387,7 @@ def _maybe_purge_rate_limit_locked(now: float) -> None:
 def _rate_limit_window_for_namespace(namespace: str) -> float:
     windows: dict[str, float] = {
         "register": REGISTER_RATE_LIMIT_WINDOW_SECONDS,
+        "login_account": LOGIN_ACCOUNT_RATE_LIMIT_WINDOW_SECONDS,
         "forgot_ip": FORGOT_IP_RATE_LIMIT_WINDOW_SECONDS,
         "forgot_email": FORGOT_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
         "forgot_total": FORGOT_TOTAL_RATE_LIMIT_WINDOW_SECONDS,
@@ -488,6 +522,22 @@ def _record_login_failure(key: tuple[str, str]) -> None:
     )
 
 
+def _check_login_account_rate_limit(key: tuple[str, str]) -> None:
+    _check_rate_limit(
+        key,
+        max_entries=LOGIN_ACCOUNT_RATE_LIMIT_MAX,
+        window_seconds=LOGIN_ACCOUNT_RATE_LIMIT_WINDOW_SECONDS,
+    )
+
+
+def _record_login_account_failure(key: tuple[str, str]) -> None:
+    _record_rate_limit_entry(
+        key,
+        max_entries=LOGIN_ACCOUNT_RATE_LIMIT_MAX,
+        window_seconds=LOGIN_ACCOUNT_RATE_LIMIT_WINDOW_SECONDS,
+    )
+
+
 def _check_and_record_register_rate_limit(key: tuple[str, str]) -> None:
     _check_and_record_rate_limit(
         key,
@@ -550,10 +600,11 @@ def register(request: Request, payload: RegisterRequest) -> dict[str, Any]:
             user_id = user.id
             user_email = user.email
             user_display_name = user.display_name
+            user_password_hash = user.password_hash
     except IntegrityError:
         raise _email_taken_error() from None
 
-    token = create_access_token(user_id)
+    token = create_access_token(user_id, user_password_hash)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -567,20 +618,25 @@ def register(request: Request, payload: RegisterRequest) -> dict[str, Any]:
 
 @router.post("/login")
 def login(request: Request, payload: LoginRequest) -> dict[str, Any]:
-    rate_key = (_client_ip(request), payload.email.strip().lower())
-    # Vérifié avant tout hachage (et donc avant de révéler quoi que ce soit).
+    normalized_email = payload.email.strip().lower()
+    rate_key = (_client_ip(request), normalized_email)
+    account_rate_key = ("login_account", normalized_email)
+    # Vérifiés avant toute requête DB et tout hachage (même pour un e-mail inconnu).
     _check_login_rate_limit(rate_key)
+    _check_login_account_rate_limit(account_rate_key)
 
     with db.session_scope() as session:
         user = session.scalar(select(db.User).where(db.User.email == payload.email))
         if user is None:
             _verify_dummy_password(payload.password)
             _record_login_failure(rate_key)
+            _record_login_account_failure(account_rate_key)
             raise _invalid_credentials_error()
 
         valid, new_hash = _verify_password(user.password_hash, payload.password)
         if not valid:
             _record_login_failure(rate_key)
+            _record_login_account_failure(account_rate_key)
             raise _invalid_credentials_error()
 
         if new_hash is not None:
@@ -589,9 +645,11 @@ def login(request: Request, payload: LoginRequest) -> dict[str, Any]:
         user_id = user.id
         user_email = user.email
         user_display_name = user.display_name
+        user_password_hash = new_hash if new_hash is not None else user.password_hash
 
     _reset_login_rate_limit(rate_key)
-    token = create_access_token(user_id)
+    _reset_login_rate_limit(account_rate_key)
+    token = create_access_token(user_id, user_password_hash)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -804,6 +862,8 @@ def reset_password(request: Request, payload: ResetPasswordRequest) -> Response:
         if not isinstance(verified, dict) or verified.get("sub") != subject:
             raise _reset_invalid_error()
 
+        user_email = user.email
         user.password_hash = _hash_password(payload.password)
 
+    _reset_login_rate_limit(("login_account", user_email.strip().lower()))
     return Response(status_code=204)

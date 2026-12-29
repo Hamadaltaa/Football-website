@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import delete, select
 
 import auth
@@ -37,7 +38,7 @@ async def _read_json_body(request: Request) -> Any:
     """Lit le corps JSON brut (les erreurs de format deviennent VALIDATION)."""
     # Authentification évaluée avant la lecture du corps afin que le 401
     # TOKEN_INVALID garde la priorité sur une erreur de format.
-    _require_user_id(request)
+    await run_in_threadpool(_require_user_id, request)
     raw = await request.body()
     if not raw:
         return None
