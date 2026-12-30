@@ -2273,3 +2273,7 @@ html[dir="rtl"] .match-row__clock bdi { direction: ltr; }
 
 #forgot-submit { width: 100%; }
 #forgot-request { margin-block-end: var(--sp-2); margin-inline-end: var(--sp-2); }
+
+.pw-wrap { display: flex; gap: var(--sp-2); align-items: stretch; }
+.pw-wrap input { flex: 1; min-width: 0; }
+.pw-toggle { flex: none; min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
