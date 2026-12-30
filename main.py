@@ -102,6 +102,15 @@ BACKOFF_FIRST_SECONDS = 30
 BACKOFF_MAX_SECONDS = 300
 POLL_AFTER_MIN = 15
 POLL_AFTER_STALE_MARGIN = 5
+LATE_MATCH_CHECK_MIN_SECONDS = 150 * 60
+LATE_MATCH_CHECK_MAX_SECONDS = 48 * 60 * 60
+LATE_MATCH_CHECK_TIMEOUT_SECONDS = 8
+LATE_MATCH_CHECK_MAX_CALLS = 3
+LATE_MATCH_CACHE_KEY_PREFIX = "late-match:"
+LATE_MATCH_CACHE_STALE_TTL = 0.0
+LATE_MATCH_CACHE_TTL_FINISHED = 86400
+LATE_MATCH_CACHE_TTL_PENDING = 600
+LATE_MATCH_PENDING_STATUSES = frozenset({"SCHEDULED", "TIMED"})
 
 CORS_ORIGINS = [
     origin.strip()
@@ -1612,6 +1621,94 @@ def _apply_cache_headers(response: Response, entry: cache.CacheEntry, stale: boo
     response.headers["X-Pitchside-Poll-After"] = _poll_after_value(entry, stale)
 
 
+async def _refresh_late_matches(
+    app: FastAPI,
+    provider: Any,
+    rows: list[dict[str, Any]],
+) -> bool:
+    """Revérifie un par un les matchs anciens potentiellement en retard côté fournisseur.
+
+    Retourne True si au moins un candidat n'a pas pu être vérifié (quota ou
+    erreur fournisseur) ou s'il reste non terminé après vérification.
+    """
+    get_match = getattr(provider, "get_match", None)
+    if not callable(get_match):
+        return False
+
+    now = time.time()
+    candidates: list[tuple[int, float, Any]] = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        status = row.get("status")
+        if status not in LATE_MATCH_PENDING_STATUSES and status not in LIVE_STATUSES:
+            continue
+        kickoff = row.get("timestamp")
+        if not isinstance(kickoff, (int, float)) or isinstance(kickoff, bool):
+            continue
+        age = now - kickoff
+        if age < LATE_MATCH_CHECK_MIN_SECONDS or age > LATE_MATCH_CHECK_MAX_SECONDS:
+            continue
+        match_id = row.get("id")
+        if match_id is None:
+            continue
+        candidates.append((index, float(kickoff), match_id))
+    candidates.sort(key=lambda item: item[1], reverse=True)
+
+    cache_store = app.state.cache
+    provider_calls = 0
+    pending = False
+    for index, _kickoff, match_id in candidates:
+        cache_key = f"{LATE_MATCH_CACHE_KEY_PREFIX}{match_id}"
+        entry = await cache_store.get(cache_key)
+        if entry is not None and entry.is_fresh():
+            payload = entry.value if isinstance(entry.value, dict) else None
+            if payload is not None and "row" in payload:
+                cached_row = payload["row"]
+                if isinstance(cached_row, dict):
+                    rows[index] = dict(cached_row)
+                    if cached_row.get("status") not in FINISHED_STATUSES:
+                        pending = True
+                    continue
+            pending = True
+        if provider_calls >= LATE_MATCH_CHECK_MAX_CALLS:
+            pending = True
+            continue
+        provider_calls += 1
+        try:
+            fresh_match = await asyncio.wait_for(
+                get_match(match_id), LATE_MATCH_CHECK_TIMEOUT_SECONDS
+            )
+        except (ProviderError, asyncio.TimeoutError) as exc:
+            logger.warning(
+                "Late match refresh stopped (match_id=%s, %s)",
+                match_id,
+                type(exc).__name__,
+            )
+            provider_calls = LATE_MATCH_CHECK_MAX_CALLS
+            pending = True
+            continue
+        updated: dict[str, Any] | None = None
+        if fresh_match is not None:
+            updated = _normalize_provider_match(fresh_match)
+            rows[index] = updated
+        status = updated.get("status") if updated is not None else None
+        if status not in FINISHED_STATUSES:
+            pending = True
+        ttl = (
+            LATE_MATCH_CACHE_TTL_FINISHED
+            if status in FINISHED_STATUSES
+            else LATE_MATCH_CACHE_TTL_PENDING
+        )
+        await cache_store.set(
+            cache_key,
+            {"row": updated},
+            ttl,
+            stale_ttl=LATE_MATCH_CACHE_STALE_TTL,
+        )
+    return pending
+
+
 async def _load_scores(
     app: FastAPI,
     *,
@@ -1640,9 +1737,12 @@ async def _load_scores(
     async def fetch_and_prepare() -> tuple[list[dict[str, Any]], int]:
         matches = await provider.get_matches(codes_actives, start, end)
         normalized = [_normalize_provider_match(match) for match in matches]
+        pending = await _refresh_late_matches(app, provider, normalized)
         normalized.sort(key=lambda row: row.get("timestamp") or 0)
         now_dt = datetime.fromtimestamp(time.time(), tz=timezone.utc)
         ttl = compute_scores_ttl(normalized, now_dt)
+        if pending:
+            ttl = min(ttl, LATE_MATCH_CACHE_TTL_PENDING)
         if live:
             selected = [
                 row for row in normalized if row.get("status") in LIVE_STATUSES
