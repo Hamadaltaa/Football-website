@@ -530,6 +530,37 @@ class FootballDataProvider:
         )
         return matches
 
+    async def get_match(self, match_id: int) -> ProviderMatch | None:
+        """Match normalisé pour un identifiant de match football-data.org."""
+        parsed_match_id = _parse_positive_int(match_id)
+        if parsed_match_id is None:
+            return None
+
+        payload = await self._get(f"/matches/{parsed_match_id}")
+        if not isinstance(payload, dict):
+            return None
+
+        competition = _as_dict(payload.get("competition"))
+        competition_id = competition.get("id")
+        if isinstance(competition_id, bool):
+            competition_code = None
+        else:
+            competition_code = self._CODE_BY_ID.get(competition_id)
+        if competition_code is None:
+            logger.warning(
+                "Match ignoré (compétition non prise en charge) competition_id=%s",
+                competition_id,
+            )
+            return None
+
+        raw_utc_date = payload.get("utcDate")
+        utc_date = raw_utc_date.strip() if isinstance(raw_utc_date, str) else ""
+        if not utc_date:
+            logger.debug("Match ignoré (date UTC absente, non textuelle ou vide)")
+            return None
+
+        return self._parse_match(payload, competition_code, utc_date)
+
     async def get_team_matches(
         self,
         team_id: int,
