@@ -2171,6 +2171,43 @@ async def team_matches(
     return rows
 
 
+RESULTS_STATUSES = frozenset({"FINISHED", "AWARDED"})
+RESULTS_LIMIT = 4
+
+
+def _result_timestamp_key(row: dict[str, Any]) -> float:
+    timestamp = row.get("timestamp")
+    if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)):
+        return float("-inf")
+    return float(timestamp)
+
+
+@app.get("/api/teams/{team_id}/results")
+async def team_results(
+    request: Request,
+    response: Response,
+    team_id: int = Path(..., ge=1),
+    lang: str = Query("fr", pattern="^(fr|en|ar)$"),
+):
+    today = datetime.now(CASABLANCA_TZ).date()
+    start = today - timedelta(days=120)
+    rows, entry, is_stale = await _load_team_matches(
+        request.app,
+        team_id=team_id,
+        start=start,
+        end=today,
+        lang=lang,
+    )
+    results = [
+        row
+        for row in rows
+        if isinstance(row, dict) and _match_status(row) in RESULTS_STATUSES
+    ]
+    results.sort(key=_result_timestamp_key, reverse=True)
+    _apply_cache_headers(response, entry, is_stale)
+    return results[:RESULTS_LIMIT]
+
+
 @app.get("/api/fixtures/{fixture_id}/h2h")
 async def fixture_h2h(
     request: Request,

@@ -767,7 +767,7 @@
         }
       }
       statusCell.appendChild(badge);
-    } else {
+    } else if (!(opts.info === "date" && internalStatus === "ft")) {
       statusCell.appendChild(el("span", null, matchStatusLabel(match, internalStatus)));
     }
 
