@@ -389,14 +389,16 @@ class FootballDataProvider:
     async def __aexit__(self, *_exc_info: Any) -> None:
         await self.aclose()
 
-    async def get_competition_clubs(self, competition_code: str) -> list[ProviderClub]:
+    async def get_competition_clubs(
+        self, competition_code: str, season: int | None = None
+    ) -> list[ProviderClub]:
         if not isinstance(competition_code, str) or competition_code not in self._COMPETITION_IDS:
             valid = ", ".join(self._COMPETITION_IDS)
             raise ValueError(
                 f"Compétition inconnue: {competition_code!r}. Codes valides: {valid}"
             )
         competition_id = self._COMPETITION_IDS[competition_code]
-        payload = await self._fetch_teams(competition_id)
+        payload = await self._fetch_teams(competition_id, season=season)
         return self._parse_clubs(payload, competition_code)
 
     async def get_club(self, team_id: int) -> ProviderClub | None:
@@ -445,7 +447,24 @@ class FootballDataProvider:
             "competitions": ",".join(str(competition_id) for competition_id in selected_ids),
         }
         payload = await self._get("/matches", params)
+        return self._parse_matches(payload)
 
+    async def get_season_matches(self, code: str, season: int) -> list[ProviderMatch]:
+        """Matchs normalisés d'une compétition pour une saison donnée."""
+        if not isinstance(code, str) or code not in self._COMPETITION_IDS:
+            valid = ", ".join(self._COMPETITION_IDS)
+            raise ValueError(
+                f"Compétition inconnue: {code!r}. Codes valides: {valid}"
+            )
+        competition_id = self._COMPETITION_IDS[code]
+        payload = await self._get(
+            f"/competitions/{competition_id}/matches",
+            {"season": season},
+        )
+        return self._parse_matches(payload)
+
+    def _parse_matches(self, payload: dict[str, Any]) -> list[ProviderMatch]:
+        """Normalise la liste ``matches`` d'une réponse football-data.org."""
         raw_matches = payload.get("matches")
         if not isinstance(raw_matches, list):
             raw_matches = []
@@ -772,8 +791,11 @@ class FootballDataProvider:
         # Inatteignable : la boucle lève toujours après la dernière tentative.
         raise ProviderUnavailable("Fournisseur indisponible.")
 
-    async def _fetch_teams(self, competition_id: int) -> dict[str, Any]:
-        payload = await self._get(f"/competitions/{competition_id}/teams")
+    async def _fetch_teams(
+        self, competition_id: int, season: int | None = None
+    ) -> dict[str, Any]:
+        params: dict[str, Any] | None = {"season": season} if season is not None else None
+        payload = await self._get(f"/competitions/{competition_id}/teams", params)
         if not isinstance(payload.get("teams"), list):
             logger.error(
                 "Structure invalide fournisseur competition_id=%s",
