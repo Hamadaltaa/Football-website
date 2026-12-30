@@ -44,6 +44,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
 
 import auth
 import cache
@@ -662,12 +663,148 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 logger.critical("Nettoyage différé programmé; ressources maintenues ouvertes jusqu'à la fin du worker.")
 
 
+MAX_REQUEST_BODY_BYTES = 65536
+
+
+def _is_no_store_path(path: str) -> bool:
+    return (
+        path.startswith("/api/auth/")
+        or path == "/api/favorites"
+        or path.startswith("/api/favorites/")
+    )
+
+
+def _parse_content_length(scope: dict[str, Any]) -> int | None:
+    for raw_name, raw_value in scope.get("headers", ()):
+        if isinstance(raw_name, bytes):
+            name = raw_name.lower()
+        else:
+            name = str(raw_name).lower().encode("latin-1")
+        if name != b"content-length":
+            continue
+        try:
+            value = (
+                raw_value.decode("ascii")
+                if isinstance(raw_value, bytes)
+                else str(raw_value)
+            )
+            text = value.strip()
+            if not text or not text.isdigit():
+                return None
+            return int(text)
+        except (UnicodeDecodeError, ValueError):
+            return None
+    return None
+
+
+async def _send_payload_too_large(scope: dict[str, Any], receive: Any, send: Any) -> None:
+    response = JSONResponse(
+        status_code=413,
+        content={
+            "detail": {
+                "code": "PAYLOAD_TOO_LARGE",
+                "message": "Le corps de la requête est trop volumineux.",
+            }
+        },
+    )
+    await response(scope, receive, send)
+
+
+class SecurityHeadersMiddleware:
+    """Ajoute les en-têtes de sécurité à toutes les réponses HTTP."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+
+        async def send_with_headers(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", [])
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
+                headers["X-Frame-Options"] = "DENY"
+                if _is_no_store_path(path):
+                    headers["Cache-Control"] = "no-store"
+                if APP_ENV == "production":
+                    headers["Strict-Transport-Security"] = "max-age=31536000"
+                    headers["Content-Security-Policy"] = (
+                        "default-src 'none'; frame-ancestors 'none'"
+                    )
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+class RequestBodyLimitMiddleware:
+    """Limite la taille du corps des requêtes HTTP à max_bytes octets."""
+
+    def __init__(self, app: Any, max_bytes: int = MAX_REQUEST_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        content_length = _parse_content_length(scope)
+        if content_length is not None and content_length > self.max_bytes:
+            await _send_payload_too_large(scope, receive, send)
+            return
+
+        chunks: list[bytes] = []
+        total = 0
+        buffered_messages: list[dict[str, Any]] = []
+        while True:
+            message = await receive()
+            message_type = message.get("type")
+            if message_type == "http.request":
+                chunk = message.get("body", b"") or b""
+                total += len(chunk)
+                if total > self.max_bytes:
+                    await _send_payload_too_large(scope, receive, send)
+                    return
+                chunks.append(chunk)
+                if not message.get("more_body", False):
+                    break
+            else:
+                buffered_messages.append(message)
+                break
+
+        body = b"".join(chunks)
+        sent_body = False
+
+        async def replay_receive() -> dict[str, Any]:
+            nonlocal sent_body
+            if not sent_body:
+                sent_body = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            if buffered_messages:
+                return buffered_messages.pop(0)
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
+
+
 app = FastAPI(
     title="Pitchside API",
     description="API football pour le site Pitchside — données fournies par football-data.org v4.",
     version="1.2.0",
     lifespan=lifespan,
+    docs_url="/docs" if APP_ENV in {"development", "test"} else None,
+    redoc_url="/redoc" if APP_ENV in {"development", "test"} else None,
+    openapi_url="/openapi.json" if APP_ENV in {"development", "test"} else None,
 )
+
+# Ordre d'enregistrement (Starlette : le dernier ajouté est le plus externe) :
+# limite du corps -> CORS -> logging -> en-têtes de sécurité.
+app.add_middleware(RequestBodyLimitMiddleware, max_bytes=MAX_REQUEST_BODY_BYTES)
 
 app.add_middleware(
     CORSMiddleware,
@@ -700,6 +837,9 @@ async def request_logging(request: Request, call_next):
         request.method, request.url.path, response.status_code, elapsed_ms,
     )
     return response
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.exception_handler(HTTPException)
