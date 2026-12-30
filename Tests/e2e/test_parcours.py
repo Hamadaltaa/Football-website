@@ -67,6 +67,7 @@ TEXT = {
         "h2h.retry": "Réessayer",
         "best.title": "Plus gros résultat parmi les confrontations disponibles",
         "team.retry": "Réessayer",
+        "results.error": "Impossible de charger les résultats.",
         "settings.resetDone": "Réglages réinitialisés.",
         "pl.name": "Premier League",
         "fl1.name": "Ligue 1",
@@ -95,6 +96,7 @@ TEXT = {
         "h2h.retry": "إعادة المحاولة",
         "best.title": "أكبر نتيجة من بين المواجهات المباشرة المتاحة",
         "team.retry": "إعادة المحاولة",
+        "results.error": "تعذّر تحميل النتائج.",
         "settings.resetDone": "تمت إعادة تعيين الإعدادات.",
         "pl.name": "الدوري الإنجليزي الممتاز",
         "fl1.name": "الدوري الفرنسي",
@@ -224,6 +226,7 @@ class Dataset:
             if r["competition_code"] == "FL1"
         ]
         self.h2h_rows = self._make_h2h()
+        self.results_rows = self._make_results()
 
     def sync_to(self, browser_today: str) -> None:
         """Aligne le dataset sur le « aujourd'hui » du navigateur (YYYY-MM-DD)."""
@@ -293,6 +296,46 @@ class Dataset:
             self._h2h_match(8001, 20, "FINISHED", 3, 0),          # doublon : exclu
             "not-a-match",                                        # non-objet : ignoré
         ]
+
+    def _make_results(self):
+        """4 résultats terminés du club 101, datés relativement à today().
+
+        2 à domicile (8101, 8103) et 2 à l'extérieur (8102, 8104), scores
+        distincts pour vérifier l'anti-spoiler sans ambiguïté.
+        """
+        specs = [
+            (8101, 2, "18:30", 101, 103, 3, 1),
+            (8102, 5, "20:00", 102, 101, 0, 2),
+            (8103, 9, "15:00", 101, 104, 1, 0),
+            (8104, 14, "17:00", 105, 101, 2, 2),
+        ]
+        rows = []
+        for mid, days_ago, hm, home_id, away_id, hs, as_ in specs:
+            day = self.today - timedelta(days=days_ago)
+            dt = datetime.combine(day, dtime(int(hm[:2]), int(hm[3:])), tzinfo=TZ)
+            rows.append(
+                {
+                    "id": mid,
+                    "match_date": day.isoformat(),
+                    "match_time": hm,
+                    "date": dt.isoformat(),
+                    "timestamp": int(dt.timestamp()),
+                    "status": "FINISHED",
+                    "elapsed": None,
+                    "competition": LEAGUE_NAMES["PL"]["fr"],
+                    "competition_code": "PL",
+                    "home_team": CLUB_BY_ID[home_id][0],
+                    "away_team": CLUB_BY_ID[away_id][0],
+                    "home_team_id": home_id,
+                    "away_team_id": away_id,
+                    "home_score": hs,
+                    "away_score": as_,
+                    "home_logo": None,
+                    "away_logo": None,
+                }
+            )
+        rows.sort(key=lambda row: row["timestamp"], reverse=True)
+        return rows
 
     @staticmethod
     def localize_row(row, lang):
@@ -375,6 +418,19 @@ class Dataset:
                 }
             )
         return rows
+
+    def team_results(self, team_id, lang):
+        """Derniers résultats localisés : None si équipe inconnue (→ 404).
+
+        Seul le club 101 a des résultats simulés ; les autres clubs valides
+        renvoient un tableau vide (aucun appel non simulé).
+        """
+        if team_id not in CLUB_BY_ID:
+            return None
+        if team_id != 101:
+            return []
+        rows = sorted(self.results_rows, key=lambda row: row["timestamp"], reverse=True)
+        return [self.localize_row(row, lang) for row in rows]
 
     def standings_rows(self, code):
         # 4 clubs suffisent pour rendre une carte non vide ; ids valides.
@@ -494,6 +550,8 @@ class ApiRecorder:
         self.h2h_fail_once = None
         self.team_status = None
         self.team_fail_once = None
+        self.results_status = None
+        self.results_fail_once = None
         self.h2h_empty = False
 
     # --- journal ---------------------------------------------------------
@@ -586,6 +644,19 @@ class ApiRecorder:
         match = re.fullmatch(r"/api/teams/(\d+)/matches", path)
         if match:
             payload = self.ds.team_matches(int(match.group(1)))
+            if payload is None:
+                self._json(route, 404, _error_payload(404))
+            else:
+                self._json(route, 200, payload)
+            return
+
+        match = re.fullmatch(r"/api/teams/(\d+)/results", path)
+        if match:
+            fail = self._fail("results")
+            if fail is not None:
+                self._json(route, fail, _error_payload(fail))
+                return
+            payload = self.ds.team_results(int(match.group(1)), lang)
             if payload is None:
                 self._json(route, 404, _error_payload(404))
             else:
@@ -954,12 +1025,177 @@ def test_club_click_navigates_to_team_page(open_page, api, lang, width):
     page.wait_for_selector("#matches-card .match-row")
     assert page.locator("#matches-card .match-row").count() == 2
 
+    # Derniers résultats : 4 matchs terminés, du plus récent au plus ancien.
+    page.wait_for_function(
+        "() => document.querySelectorAll('#results-card .match-row').length === 4"
+    )
+    assert page.locator("#results-card .match-row").count() == 4
+    result_hrefs = page.eval_on_selector_all(
+        "#results-card .match-row a[href^='match.html?id=']",
+        "els => els.map(e => e.getAttribute('href'))",
+    )
+    assert result_hrefs == [
+        f"match.html?id={mid}&lang={lang}" for mid in (8101, 8102, 8103, 8104)
+    ]
+
     assert api.count("/api/teams/101") == 1
     matches_calls = api.requests_for("/api/teams/101/matches")
     assert len(matches_calls) == 1
     assert matches_calls[0]["query"].get("lang") == [lang]
+    results_calls = api.requests_for("/api/teams/101/results")
+    assert len(results_calls) == 1
+    assert results_calls[0]["query"].get("lang") == [lang]
 
     assert_page_ok(page, logs, api, lang, width)
+
+
+# ---------------------------------------------------------------------------
+# Fiche club : anti-spoiler sur les derniers résultats (bouton unique)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("width", WIDTHS)
+@pytest.mark.parametrize("lang", LANGS)
+def test_team_results_spoiler_hides_and_reveals_scores(open_page, api, lang, width):
+    page, logs = open_page(api, lang, width, "/index.html")
+    page.wait_for_selector("#fixtures .match-row")
+    t = TEXT[lang]
+
+    # Active l'anti-spoiler depuis les réglages (même séquence que le test
+    # test_spoiler_switch_hides_and_reveals_scores).
+    open_settings(page)
+    page.click("#settings-spoiler")
+    page.wait_for_function(
+        "() => document.getElementById('settings-spoiler').getAttribute('aria-checked') === 'true'"
+    )
+    page.keyboard.press("Escape")
+    wait_settings_closed(page)
+
+    # Navigation vers la fiche du club 101 depuis un lien d'équipe.
+    page.locator('#fixtures .match-row[data-match-id="9001"] .team-link').first.click()
+    page.wait_for_url(re.compile(r"/team\.html\?id=101&lang=" + lang + r"$"))
+    page.wait_for_selector("#team-card .standings-card__title")
+    page.wait_for_function(
+        "() => document.querySelectorAll('#results-card .match-row').length === 4"
+    )
+
+    # Bouton unique de révélation : présent, visible, avant les lignes.
+    toggle = page.locator('#results-card [data-action="toggle-spoiler"]')
+    assert toggle.count() == 1
+    assert toggle.is_visible()
+    order = page.evaluate(
+        """() => {
+            const btn = document.querySelector('#results-card [data-action="toggle-spoiler"]');
+            const row = document.querySelector('#results-card .match-row');
+            const br = btn.getBoundingClientRect();
+            const rr = row.getBoundingClientRect();
+            const pos = btn.compareDocumentPosition(row);
+            return {
+                domBefore: !!(pos & Node.DOCUMENT_POSITION_FOLLOWING),
+                topBefore: br.top <= rr.top,
+            };
+        }"""
+    )
+    assert order["domBefore"], "Le bouton anti-spoiler doit précéder les résultats dans le DOM"
+    assert order["topBefore"], f"Le bouton anti-spoiler doit être au-dessus des résultats : {order}"
+
+    hidden = t["spoiler.hiddenScore"]
+    scores = ("3 - 1", "0 - 2", "1 - 0", "2 - 2")
+
+    score_texts = page.eval_on_selector_all(
+        "#results-card .match-row .match-row__score",
+        "els => els.map(e => e.textContent)",
+    )
+    assert len(score_texts) == 4
+    for text in score_texts:
+        assert hidden in text, f"{hidden!r} absent de {text!r}"
+        for score in scores:
+            assert score not in text, f"Score {score!r} visible malgré le spoiler : {text!r}"
+
+    # Aucun score simulé n'apparaît dans le DOM de #results-card (texte ni
+    # attributs, y compris aria-label éventuels).
+    card_dump = page.evaluate(
+        """() => {
+            const card = document.getElementById('results-card');
+            const parts = [card.textContent || ''];
+            card.querySelectorAll('*').forEach((node) => {
+                for (const attr of node.attributes) {
+                    parts.push(attr.value);
+                }
+            });
+            return parts.join('\\n');
+        }"""
+    )
+    for score in scores:
+        assert score not in card_dump, f"Score {score!r} présent dans #results-card masqué"
+
+    # Révélation au clavier (focus + Entrée) : les 4 scores apparaissent,
+    # sans nouvel appel réseau.
+    results_calls_before = api.count("/api/teams/101/results")
+    assert results_calls_before == 1
+    toggle.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_function(
+        """(scores) => {
+            const text = document.getElementById('results-card').textContent || '';
+            return scores.every((score) => text.includes(score));
+        }""",
+        arg=list(scores),
+    )
+    revealed_texts = page.eval_on_selector_all(
+        "#results-card .match-row .match-row__score",
+        "els => els.map(e => e.textContent)",
+    )
+    assert len(revealed_texts) == 4
+    for score, text in zip(scores, revealed_texts):
+        assert score in text, f"Score {score!r} absent après révélation : {text!r}"
+    assert page.locator('#results-card [data-action="toggle-spoiler"]').count() == 1
+    assert api.count("/api/teams/101/results") == results_calls_before
+
+    assert_page_ok(page, logs, api, lang, width)
+
+
+# ---------------------------------------------------------------------------
+# Fiche club : échec /results (502) — club et prochains matchs conservés
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("width", WIDTHS)
+@pytest.mark.parametrize("lang", LANGS)
+def test_team_results_502_keeps_club_and_matches(open_page, api, lang, width):
+    api.results_status = 502
+    page, logs = open_page(
+        api, lang, width, f"/team.html?id=101&lang={lang}"
+    )
+    page.wait_for_selector("#team-card .standings-card__title")
+    t = TEXT[lang]
+
+    assert page.locator("#team-card .standings-card__title").inner_text().strip() == "Arsenal"
+    team_text = page.locator("#team-card").inner_text()
+    for expected in ("England", "Arsenal Stadium", "Coach Example"):
+        assert expected in team_text, f"{expected!r} absent de #team-card"
+
+    page.wait_for_selector("#matches-card .match-row")
+    assert page.locator("#matches-card .match-row").count() == 2
+    assert page.evaluate(
+        "() => document.getElementById('matches-section').hidden === false"
+        " && document.getElementById('matches-card').hidden === false"
+    )
+
+    page.wait_for_selector('#results-card [data-action="retry-results"]', state="visible")
+    results_text = page.locator("#results-card").inner_text()
+    assert t["results.error"] in results_text
+    assert t["match.api.server"] in results_text
+    retry = page.locator('#results-card [data-action="retry-results"]')
+    assert retry.inner_text().strip() == t["team.retry"]
+    assert page.locator("#results-card .match-row").count() == 0
+    assert page.evaluate("() => document.getElementById('results-section').hidden === false")
+
+    results_calls = api.requests_for("/api/teams/101/results")
+    assert len(results_calls) == 1
+    assert results_calls[0]["query"].get("lang") == [lang]
+
+    # « Failed to load resource: ... 502 » : journalisation navigateur
+    # inévitable de la panne injectée, pas une erreur de l'application.
+    assert_page_ok(page, logs, api, lang, width, allow_resource_errors=True)
 
 
 # ---------------------------------------------------------------------------

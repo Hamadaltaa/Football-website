@@ -4,11 +4,15 @@
    Contrat API (backend existant, non modifié) :
      GET /api/teams/{id}                          → détail du club
      GET /api/teams/{id}/matches?lang=fr|en|ar    → matchs du jour à +60 j
+     GET /api/teams/{id}/results?lang=fr|en|ar    → derniers résultats (max 4)
    Conventions réutilisées de js/app.js : API_CONFIG (même base/timeout),
    localStorage "pitchside.lang", fuseau Africa/Casablanca, classes .logo /
-   .match-row / .fixtures-card / .cal-btn, logique ICS déléguée à js/ics.js.
-   Sécurité : rendu 100 % DOM (createElement / textContent / setAttribute),
-   aucun innerHTML avec des données API.
+   .match-row / .fixtures-card / .cal-btn / .team-link, logique ICS déléguée
+   à js/ics.js. Anti-spoiler identique à js/match.js (réglage strict
+   localStorage "pitchside.settings".spoiler === true, bouton unique
+   data-action="toggle-spoiler", scores masqués sans aucun chiffre dans le
+   DOM). Sécurité : rendu 100 % DOM (createElement / textContent /
+   setAttribute), aucun innerHTML avec des données API.
    ========================================================================== */
 
 (function () {
@@ -28,12 +32,20 @@
 
   const TIMEOUT_MS = 10000;
   const STORAGE_KEY = "pitchside.lang";
+  const SETTINGS_KEY = "pitchside.settings";
   const CASABLANCA_TZ = "Africa/Casablanca";
   const LOCALES = { fr: "fr-FR", en: "en-GB", ar: "ar-EG-u-nu-latn" };
   const VALID_LANGS = new Set(["fr", "en", "ar"]);
 
   /** Plafond natif setTimeout (~24,85 jours) : au-delà, on rearme en tranches. */
   const MAX_TIMEOUT_MS = 2147483000;
+
+  /** Contrats d'affichage : 4 résultats max, 3 prochains matchs max. Les statuts
+   *  « terminés » sont exclus des prochains matchs (même ensemble que
+   *  RESULTS_STATUSES du backend). */
+  const RESULTS_LIMIT = 4;
+  const UPCOMING_LIMIT = 3;
+  const FINISHED_STATUSES = new Set(["FINISHED", "AWARDED"]);
 
   /* --------------------------------------------------------------------------
      2. Traductions (FR / EN / AR complètes)
@@ -42,7 +54,7 @@
   const I18N = {
     fr: {
       "meta.title": "Pitchside — Fiche du club",
-      "meta.description": "Fiche du club : effectif et prochains matchs.",
+      "meta.description": "Fiche du club : effectif, prochains matchs et derniers résultats.",
       "a11y.skip": "Aller au contenu",
       "brand.tag": "FOOTBALL",
       "actions.langLabel": "Langue",
@@ -62,6 +74,10 @@
       "team.retry": "Réessayer",
       "team.squadEmpty": "Effectif indisponible pour le moment.",
       "matches.empty": "Aucun match à venir dans les 60 prochains jours.",
+      "results.title": "Derniers résultats",
+      "results.loading": "Chargement des résultats…",
+      "results.error": "Impossible de charger les résultats.",
+      "results.empty": "Aucun résultat disponible pour le moment.",
       "team.shortName": "Nom court",
       "team.country": "Pays",
       "team.founded": "Fondation",
@@ -80,6 +96,9 @@
       "status.interrupted": "Interrompu",
       "score.pens": "t.a.b.",
       "team.addCalendar": "Ajouter {home} - {away} au calendrier",
+      "spoiler.show": "Afficher les scores",
+      "spoiler.hide": "Masquer les scores",
+      "spoiler.hidden": "Score masqué",
       "api.network": "Serveur injoignable. Vérifie ta connexion.",
       "api.timeout": "Le serveur met trop de temps à répondre.",
       "api.client": "Requête refusée par le serveur.",
@@ -93,7 +112,7 @@
     },
     en: {
       "meta.title": "Pitchside — Club profile",
-      "meta.description": "Club profile: squad and upcoming matches.",
+      "meta.description": "Club profile: squad, upcoming matches and latest results.",
       "a11y.skip": "Skip to content",
       "brand.tag": "FOOTBALL",
       "actions.langLabel": "Language",
@@ -113,6 +132,10 @@
       "team.retry": "Retry",
       "team.squadEmpty": "Squad unavailable for now.",
       "matches.empty": "No matches in the next 60 days.",
+      "results.title": "Latest results",
+      "results.loading": "Loading results…",
+      "results.error": "Could not load the results.",
+      "results.empty": "No results available for now.",
       "team.shortName": "Short name",
       "team.country": "Country",
       "team.founded": "Founded",
@@ -131,6 +154,9 @@
       "status.interrupted": "Interrupted",
       "score.pens": "pens",
       "team.addCalendar": "Add {home} - {away} to calendar",
+      "spoiler.show": "Show scores",
+      "spoiler.hide": "Hide scores",
+      "spoiler.hidden": "Score hidden",
       "api.network": "Server unreachable. Check your connection.",
       "api.timeout": "The server is taking too long to respond.",
       "api.client": "Request rejected by the server.",
@@ -144,7 +170,7 @@
     },
     ar: {
       "meta.title": "Pitchside — ملف النادي",
-      "meta.description": "ملف النادي: التشكيلة والمباريات القادمة.",
+      "meta.description": "ملف النادي: التشكيلة والمباريات القادمة وأحدث النتائج.",
       "a11y.skip": "الانتقال إلى المحتوى",
       "brand.tag": "كرة القدم",
       "actions.langLabel": "اللغة",
@@ -164,6 +190,10 @@
       "team.retry": "إعادة المحاولة",
       "team.squadEmpty": "التشكيلة غير متاحة حاليًا.",
       "matches.empty": "لا توجد مباريات قادمة خلال الستين يومًا القادمة.",
+      "results.title": "أحدث النتائج",
+      "results.loading": "جارٍ تحميل النتائج…",
+      "results.error": "تعذّر تحميل النتائج.",
+      "results.empty": "لا توجد نتائج متاحة حاليًا.",
       "team.shortName": "الاسم المختصر",
       "team.country": "الدولة",
       "team.founded": "التأسيس",
@@ -182,6 +212,9 @@
       "status.interrupted": "مقطوعة",
       "score.pens": "ض.ج",
       "team.addCalendar": "أضف {home} - {away} إلى التقويم",
+      "spoiler.show": "إظهار النتائج",
+      "spoiler.hide": "إخفاء النتائج",
+      "spoiler.hidden": "النتيجة مخفية",
       "api.network": "تعذّر الوصول إلى الخادم. تحقق من اتصالك.",
       "api.timeout": "الخادم يستغرق وقتًا طويلاً في الرد.",
       "api.client": "رفض الخادم الطلب.",
@@ -204,7 +237,11 @@
     teamId: null,          // entier sûr > 0 lu depuis ?id=, sinon null
     generation: 0,         // ignore les réponses obsolètes (changement de langue)
     team: null,            // détail du club (objet) ou null
-    matches: null,         // tableau de matchs bruts ou null
+    matches: null,         // prochains matchs non terminés (max 3) ou null
+    results: { status: null, list: [], reasonKey: null },
+    // status : "loading" | "ok" | "error" | null ; reasonKey : clé i18n d'erreur
+    spoilerActive: false,  // réglage « pitchside.settings ».spoiler === true
+    revealed: false,       // révélation en mémoire (non persistée)
   };
 
   /** Statut API (MAJUSCULES) → clé interne (même sémantique que js/app.js). */
@@ -273,6 +310,13 @@
     return typeof value === "string" && /^https?:\/\//i.test(value);
   }
 
+  /** Entier sûr strictement positif (ids d'équipe / de match) sinon null. */
+  function safePositiveId(value) {
+    const n = toNumber(value);
+    if (n === null || !Number.isSafeInteger(n) || n <= 0) return null;
+    return n;
+  }
+
   /** Chaîne valide pour ?id= : entiers strictement positifs, entier sûr. */
   function readTeamId() {
     const raw = new URLSearchParams(window.location.search).get("id");
@@ -292,6 +336,19 @@
     return "fr";
   }
 
+  /** Réglage anti-spoiler : actif seulement si spoiler === true (booléen
+   *  strict). localStorage et JSON.parse en try/catch : jamais d'erreur. */
+  function readSpoilerSetting() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      return !!parsed && typeof parsed === "object" && parsed.spoiler === true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Instant du coup d'envoi (ms epoch) : timestamp (secondes) puis date ISO. */
   function matchKickoffMs(match) {
     const ts = toNumber(match?.timestamp);
@@ -304,6 +361,12 @@
       if (Number.isFinite(parsed)) return parsed;
     }
     return null;
+  }
+
+  /** Millisecondes de kickoff pour le tri (repli 0 si indisponible). */
+  function kickoffSortMs(match) {
+    const ms = matchKickoffMs(match);
+    return Number.isFinite(ms) ? ms : 0;
   }
 
   /** Heure HH:mm à Casablanca dans la langue courante (chiffres latins en ar). */
@@ -328,6 +391,23 @@
     } catch {
       return "";
     }
+  }
+
+  /** Un match « a un score » si les deux scores sont numériques non null. */
+  function matchHasScore(match) {
+    return (
+      toNumber(match?.home_score) !== null && toNumber(match?.away_score) !== null
+    );
+  }
+
+  /** URL d'une page de match (id numérique validé + langue encodée). */
+  function matchUrl(id) {
+    return `match.html?id=${id}&lang=${encodeURIComponent(state.lang)}`;
+  }
+
+  /** URL d'une page de club (id numérique validé + langue encodée). */
+  function teamUrl(id) {
+    return `team.html?id=${id}&lang=${encodeURIComponent(state.lang)}`;
   }
 
   /* --------------------------------------------------------------------------
@@ -591,7 +671,7 @@
   }
 
   /* --------------------------------------------------------------------------
-     8. Rendu — matchs (liste .match-row, pas de .table)
+     8. Rendu — matchs et résultats (liste .match-row, pas de .table)
      -------------------------------------------------------------------------- */
 
   /** Timers de retrait des boutons calendrier au coup d'envoi.
@@ -661,7 +741,85 @@
     return bdi;
   }
 
-  function buildMatchRow(match) {
+  /** Cellule club : logo + nom. Lien .team-link vers team.html UNIQUEMENT si
+   *  allowTeamLink et id entier sûr > 0 ; sinon simple texte non cliquable.
+   *  (Même convention que js/match.js.) */
+  function buildTeamCell(match, side, allowTeamLink) {
+    const isHome = side === "home";
+    const name = isHome ? match.home_team : match.away_team;
+    const logo = isHome ? match.home_logo : match.away_logo;
+    const teamId = safePositiveId(isHome ? match.home_team_id : match.away_team_id);
+
+    const cell = el("div", `match-row__team match-row__team--${side}`);
+    const inner = document.createDocumentFragment();
+    if (isHome) {
+      inner.appendChild(renderLogo(logo ?? null, name ?? "", "sm"));
+      inner.appendChild(el("span", "match-row__team-name", textOrDash(name)));
+    } else {
+      inner.appendChild(el("span", "match-row__team-name", textOrDash(name)));
+      inner.appendChild(renderLogo(logo ?? null, name ?? "", "sm"));
+    }
+
+    if (allowTeamLink && teamId !== null) {
+      const link = el("a", "team-link");
+      link.href = teamUrl(teamId);
+      link.appendChild(inner);
+      cell.appendChild(link);
+    } else {
+      cell.appendChild(inner);
+    }
+    return cell;
+  }
+
+  /** Cellule score : score isolé LTR (+ t.a.b. le cas échéant), ou heure seule
+   *  pour un match à venir sans score, ou « Score masqué » (anti-spoiler).
+   *  Aucun chiffre dans le DOM quand les scores sont masqués (les tirs au but
+   *  sont masqués avec le score). */
+  function buildScoreCell(data) {
+    const cell = el("div", "match-row__score");
+    const {
+      hasScore, hasPenalties, homeScore, awayScore,
+      homePenalties, awayPenalties, isUpcomingNoScore, kickoffMs, hideScores,
+    } = data;
+
+    if (hasScore) {
+      if (hideScores) {
+        cell.appendChild(el("span", null, t("spoiler.hidden")));
+      } else {
+        cell.appendChild(ltrBdi(`${homeScore} - ${awayScore}`));
+        if (hasPenalties) {
+          const small = document.createElement("small");
+          small.appendChild(document.createTextNode(`${t("score.pens")} `));
+          small.appendChild(ltrBdi(`${homePenalties} - ${awayPenalties}`));
+          cell.appendChild(small);
+        }
+      }
+    } else if (isUpcomingNoScore) {
+      // L'heure d'un match à venir n'est pas un score : reste visible.
+      const time =
+        kickoffMs !== null
+          ? formatCasablancaTime(new Date(kickoffMs))
+          : "";
+      cell.appendChild(
+        ltrBdi(time || "–", "font-size:var(--fs-sm);font-weight:700;color:var(--ink)"),
+      );
+    } else {
+      cell.textContent = "–";
+    }
+    return cell;
+  }
+
+  /** Construit une ligne .match-row : 5 enfants directs (info, domicile,
+   *  score, extérieur, statut) — grille CSS responsive existante.
+   *  options.teamLinks : cellule club = lien .team-link vers team.html
+   *                      (uniquement si id d'équipe entier sûr > 0)
+   *  options.dateLink  : la date du statut devient un lien vers match.html
+   *                      (uniquement si id de match entier sûr > 0)
+   *  options.hideScores : anti-spoiler actif et non révélé → aucun chiffre
+   *                      de score dans le DOM (tirs au but masqués avec lui)
+   *  Aucun lien imbriqué : chaque cellule ne contient qu'un seul <a> au plus. */
+  function buildMatchRow(match, options) {
+    const opts = options || {};
     const row = el("div", "match-row");
     const kickoffMs = matchKickoffMs(match);
     const status = typeof match.status === "string" ? match.status.toUpperCase() : "";
@@ -695,51 +853,38 @@
     }
     row.appendChild(info);
 
-    /* Équipe domicile (+ logo, même convention que js/app.js). */
-    const homeCell = el("div", "match-row__team match-row__team--home");
-    homeCell.appendChild(renderLogo(match.home_logo ?? null, match.home_team ?? "", "sm"));
-    homeCell.appendChild(el("span", "match-row__team-name", textOrDash(match.home_team)));
-    row.appendChild(homeCell);
+    /* Équipe domicile (+ logo, lien vers team.html si activé). */
+    row.appendChild(buildTeamCell(match, "home", opts.teamLinks === true));
 
-    /* Score (ou heure du match à venir, sinon tiret). */
-    const scoreCell = el("div", "match-row__score");
-    if (hasScore) {
-      scoreCell.appendChild(
-        ltrBdi(`${homeScore} - ${awayScore}`),
-      );
-      if (hasPenalties) {
-        const small = document.createElement("small");
-        small.appendChild(document.createTextNode(`${t("score.pens")} `));
-        small.appendChild(
-          ltrBdi(`${homePenalties} - ${awayPenalties}`),
-        );
-        scoreCell.appendChild(small);
-      }
-    } else if (isUpcomingNoScore) {
-      const time =
-        kickoffMs !== null
-          ? formatCasablancaTime(new Date(kickoffMs))
-          : "";
-      scoreCell.appendChild(
-        ltrBdi(time || "–", "font-size:var(--fs-sm);font-weight:700;color:var(--ink)"),
-      );
-    } else {
-      scoreCell.textContent = "–";
-    }
-    row.appendChild(scoreCell);
+    /* Score (ou heure du match à venir, sinon tiret ; masqué si anti-spoiler). */
+    row.appendChild(buildScoreCell({
+      hasScore, hasPenalties, homeScore, awayScore,
+      homePenalties, awayPenalties, isUpcomingNoScore, kickoffMs,
+      hideScores: opts.hideScores === true,
+    }));
 
     /* Équipe extérieur. */
-    const awayCell = el("div", "match-row__team match-row__team--away");
-    awayCell.appendChild(el("span", "match-row__team-name", textOrDash(match.away_team)));
-    awayCell.appendChild(renderLogo(match.away_logo ?? null, match.away_team ?? "", "sm"));
-    row.appendChild(awayCell);
+    row.appendChild(buildTeamCell(match, "away", opts.teamLinks === true));
 
     /* Statut : date (Casablanca) + libellé (badge pour en direct / mi-temps),
-       puis bouton calendrier si SCHEDULED/TIMED strictement futur. */
+       puis bouton calendrier si SCHEDULED/TIMED strictement futur. La date
+       peut être un lien vers match.html (un seul <a> par cellule, jamais
+       imbriqué dans un autre lien). */
     const statusCell = el("div", "match-row__status");
     if (kickoffMs !== null) {
       const dateText = formatCasablancaDate(new Date(kickoffMs));
-      if (dateText) statusCell.appendChild(el("span", null, dateText));
+      if (dateText) {
+        const matchId = safePositiveId(match.id);
+        if (opts.dateLink === true && matchId !== null) {
+          const link = el("a", null, dateText);
+          link.href = matchUrl(matchId);
+          link.style.display = "inline-block";
+          link.style.lineHeight = "24px";
+          statusCell.appendChild(link);
+        } else {
+          statusCell.appendChild(el("span", null, dateText));
+        }
+      }
     }
 
     if (internalStatus === "live" || internalStatus === "ht") {
@@ -788,21 +933,143 @@
       renderEmpty(matchesCard, "matches.empty");
       return;
     }
+    const hideScores = state.spoilerActive && !state.revealed;
     for (const match of matches) {
       if (!match || typeof match !== "object") continue;
-      matchesCard.appendChild(buildMatchRow(match));
+      matchesCard.appendChild(buildMatchRow(match, {
+        teamLinks: true,
+        dateLink: true,
+        hideScores,
+      }));
     }
   }
 
-  /** Trie par timestamp croissant (défensif : l'API le fait déjà). */
-  function normalizeMatches(rows) {
-    const list = rows.filter((row) => row && typeof row === "object");
-    return list.sort((a, b) => {
+  /** Statut « terminé » (FINISHED/AWARDED) : exclu des prochains matchs. */
+  function isFinishedStatus(status) {
+    return typeof status === "string" && FINISHED_STATUSES.has(status.toUpperCase());
+  }
+
+  /** Prochains matchs : exclut les statuts terminés (FINISHED/AWARDED), trie
+   *  par timestamp croissant (défensif : l'API le fait déjà) et limite aux
+   *  3 premiers affichés. */
+  function normalizeUpcomingMatches(rows) {
+    const list = rows.filter(
+      (row) => row && typeof row === "object" && !isFinishedStatus(row.status),
+    );
+    list.sort((a, b) => {
       const ta = toNumber(a.timestamp);
       const tb = toNumber(b.timestamp);
       if (ta !== null && tb !== null) return ta - tb;
       return 0;
     });
+    return list.slice(0, UPCOMING_LIMIT);
+  }
+
+  /** Résultats : ne garde que les objets, trie du plus récent au plus ancien
+   *  (défensif : l'API le fait déjà) et limite à 4. */
+  function normalizeResults(rows) {
+    if (!Array.isArray(rows)) return [];
+    const list = rows.filter(
+      (row) => row && typeof row === "object" && !Array.isArray(row),
+    );
+    list.sort((a, b) => kickoffSortMs(b) - kickoffSortMs(a));
+    return list.slice(0, RESULTS_LIMIT);
+  }
+
+  /** Erreur résultats : message + bouton « Réessayer » qui ne recharge QUE
+   *  les résultats (le club, l'effectif et les prochains matchs ne sont pas
+   *  écrasés). Le conteneur est déjà vidé par l'appelant. */
+  function appendResultsError(container, reasonKey) {
+    const p = el("p", "fixtures-card__state fixtures-card__state--error");
+    p.setAttribute("role", "alert");
+    p.textContent = `${t("results.error")} ${t(reasonKey)} `;
+    const retry = el("button", "btn btn--ghost", t("team.retry"));
+    retry.type = "button";
+    retry.dataset.action = "retry-results";
+    retry.style.marginInlineStart = "8px";
+    p.appendChild(retry);
+    container.appendChild(p);
+  }
+
+  /** Bouton de révélation anti-spoiler : présent UNE seule fois en tête de
+   *  #results-card (comme js/match.js dans #match-card), jamais dupliqué par
+   *  ligne. Affiché seulement si le spoiler est actif ET qu'il existe au
+   *  moins un score masquable (résultats ou prochains matchs). */
+  function renderSpoilerToggle(container) {
+    const resultsList =
+      state.results.status === "ok" && Array.isArray(state.results.list)
+        ? state.results.list
+        : [];
+    const matchesList = Array.isArray(state.matches) ? state.matches : [];
+    const hasMaskableScore =
+      resultsList.some(matchHasScore) || matchesList.some(matchHasScore);
+    if (!state.spoilerActive || !hasMaskableScore) return;
+
+    const wrap = el("div");
+    wrap.style.display = "flex";
+    wrap.style.padding = ".5rem 1rem";
+    const btn = el(
+      "button",
+      "btn btn--ghost",
+      state.revealed ? t("spoiler.hide") : t("spoiler.show"),
+    );
+    btn.type = "button";
+    btn.dataset.action = "toggle-spoiler";
+    btn.setAttribute("aria-pressed", String(state.revealed));
+    btn.style.minHeight = "24px"; // cible tactile ≥ 24 px
+    wrap.appendChild(btn);
+    container.appendChild(wrap);
+  }
+
+  /** Rendu de #results-card : bouton anti-spoiler (en tête), puis états
+   *  (chargement / erreur / vide) ou lignes .match-row (liens clubs + lien
+   *  date ; scores masqués sans aucun chiffre dans le DOM si anti-spoiler). */
+  function renderResults() {
+    const resultsCard = $("#results-card");
+    if (!resultsCard) return;
+    resultsCard.textContent = "";
+
+    const results = state.results;
+    const list =
+      results.status === "ok" && Array.isArray(results.list) ? results.list : [];
+
+    renderSpoilerToggle(resultsCard);
+
+    if (results.status === "loading") {
+      const p = el("p", "fixtures-card__state", t("results.loading"));
+      p.setAttribute("role", "status");
+      resultsCard.appendChild(p);
+      return;
+    }
+
+    if (results.status === "error") {
+      appendResultsError(resultsCard, results.reasonKey);
+      return;
+    }
+
+    if (list.length === 0) {
+      const p = el("p", "fixtures-card__state", t("results.empty"));
+      p.setAttribute("role", "status");
+      resultsCard.appendChild(p);
+      return;
+    }
+
+    const hideScores = state.spoilerActive && !state.revealed;
+    for (const match of list) {
+      resultsCard.appendChild(buildMatchRow(match, {
+        teamLinks: true,
+        dateLink: true,
+        hideScores,
+      }));
+    }
+  }
+
+  /** Re-rendu complet sans refetch (bascule anti-spoiler) : prochains matchs
+   *  (si déjà chargés) puis résultats. */
+  function renderAll() {
+    clearKickoffTimers(); // aucun timer orphelin après re-rendu
+    if (Array.isArray(state.matches)) renderMatches(state.matches);
+    renderResults();
   }
 
   /* --------------------------------------------------------------------------
@@ -811,40 +1078,53 @@
 
   async function loadAll() {
     const generation = ++state.generation;
+    state.revealed = false; // réinitialisée à chaque rechargement/changement de langue
+    state.spoilerActive = readSpoilerSetting();
+    state.team = null;
+    state.matches = null;
+    state.results = { status: "loading", list: [], reasonKey: null };
     clearKickoffTimers(); // aucun timer orphelin après re-rendu/changement langue
 
     const teamCard = $("#team-card");
     const squadCard = $("#squad-card");
     const matchesCard = $("#matches-card");
+    const resultsCard = $("#results-card");
     const squadSection = $("#squad-section");
     const matchesSection = $("#matches-section");
-    if (!teamCard || !squadCard || !matchesCard) return;
+    const resultsSection = $("#results-section");
+    if (!teamCard || !squadCard || !matchesCard || !resultsCard) return;
 
     // Id invalide : état dédié, aucune requête réseau.
     if (state.teamId === null) {
-      state.team = null;
-      state.matches = null;
       if (squadSection) squadSection.hidden = true;
       if (matchesSection) matchesSection.hidden = true;
+      if (resultsSection) resultsSection.hidden = true;
       renderNotice(teamCard, "team.invalidId");
       squadCard.textContent = "";
       matchesCard.textContent = "";
+      resultsCard.textContent = "";
       return;
     }
 
     if (squadSection) squadSection.hidden = false;
     if (matchesSection) matchesSection.hidden = false;
+    if (resultsSection) resultsSection.hidden = false;
     renderLoading(teamCard, "team.loading");
     renderLoading(squadCard, "team.squadLoading");
     renderLoading(matchesCard, "matches.loading");
+    renderLoading(resultsCard, "results.loading");
 
-    const teamUrl = `${API_BASE}/api/teams/${state.teamId}`;
+    const lang = encodeURIComponent(state.lang);
+    const clubUrl = `${API_BASE}/api/teams/${state.teamId}`;
     const matchesUrl =
-      `${API_BASE}/api/teams/${state.teamId}/matches?lang=${encodeURIComponent(state.lang)}`;
+      `${API_BASE}/api/teams/${state.teamId}/matches?lang=${lang}`;
+    const resultsUrl =
+      `${API_BASE}/api/teams/${state.teamId}/results?lang=${lang}`;
 
-    const [teamSettled, matchesSettled] = await Promise.allSettled([
-      fetchJson(teamUrl),
+    const [teamSettled, matchesSettled, resultsSettled] = await Promise.allSettled([
+      fetchJson(clubUrl),
       fetchJson(matchesUrl),
+      fetchJson(resultsUrl),
     ]);
 
     // Réponse obsolète (langue ou rechargement pendant la requête) : ignorée.
@@ -871,21 +1151,26 @@
     }
 
     if (!teamOk) {
+      // Club en échec : toutes les sections dépendantes masquées et vidées
+      // (effectif, prochains matchs ET résultats).
       if (squadSection) squadSection.hidden = true;
       if (matchesSection) matchesSection.hidden = true;
+      if (resultsSection) resultsSection.hidden = true;
+      state.results = { status: null, list: [], reasonKey: null };
       squadCard.textContent = "";
       matchesCard.textContent = "";
+      resultsCard.textContent = "";
       return;
     }
 
     /* --- Effectif (liste, jamais de tableau .table, aucune photo). --- */
     renderSquad(Array.isArray(state.team.squad) ? state.team.squad : []);
 
-    /* --- Matchs (liste ; erreurs gérées séparément). --- */
+    /* --- Prochains matchs (liste ; erreurs gérées séparément). --- */
     if (matchesSettled.status === "fulfilled") {
       const { status, data } = matchesSettled.value;
       if (status === 200 && Array.isArray(data)) {
-        state.matches = normalizeMatches(data);
+        state.matches = normalizeUpcomingMatches(data);
         renderMatches(state.matches);
       } else {
         state.matches = null;
@@ -895,6 +1180,68 @@
       state.matches = null;
       renderError(matchesCard, "matches.error", errorReasonKey(matchesSettled.reason));
     }
+
+    /* --- Résultats (indépendants : un échec ici ne bloque JAMAIS le club,
+           l'effectif ni les prochains matchs). --- */
+    if (resultsSettled.status === "fulfilled") {
+      const { status, data } = resultsSettled.value;
+      if (status === 200 && Array.isArray(data)) {
+        state.results = { status: "ok", list: normalizeResults(data), reasonKey: null };
+      } else {
+        state.results = { status: "error", list: [], reasonKey: httpReasonKey(status) };
+      }
+    } else {
+      state.results = {
+        status: "error",
+        list: [],
+        reasonKey: errorReasonKey(resultsSettled.reason),
+      };
+    }
+    renderResults();
+  }
+
+  /** Ne recharge QUE les résultats (bouton Réessayer de #results-card) : le
+   *  club, l'effectif et les prochains matchs ne sont pas écrasés. Respecte
+   *  la génération anti-course (réponse obsolète ignorée). */
+  async function loadResultsOnly() {
+    if (state.teamId === null || state.team === null) return;
+    const generation = ++state.generation;
+    const resultsCard = $("#results-card");
+    if (!resultsCard) return;
+
+    state.results = { status: "loading", list: [], reasonKey: null };
+    renderLoading(resultsCard, "results.loading");
+
+    const lang = encodeURIComponent(state.lang);
+    let settled;
+    try {
+      settled = {
+        status: "fulfilled",
+        value: await fetchJson(
+          `${API_BASE}/api/teams/${state.teamId}/results?lang=${lang}`,
+        ),
+      };
+    } catch (error) {
+      settled = { status: "rejected", reason: error };
+    }
+
+    if (generation !== state.generation) return;
+
+    if (settled.status === "fulfilled") {
+      const { status, data } = settled.value;
+      if (status === 200 && Array.isArray(data)) {
+        state.results = { status: "ok", list: normalizeResults(data), reasonKey: null };
+      } else {
+        state.results = { status: "error", list: [], reasonKey: httpReasonKey(status) };
+      }
+    } else {
+      state.results = {
+        status: "error",
+        list: [],
+        reasonKey: errorReasonKey(settled.reason),
+      };
+    }
+    renderResults();
   }
 
   /* --------------------------------------------------------------------------
@@ -921,6 +1268,7 @@
   function setLanguage(lang) {
     if (!VALID_LANGS.has(lang)) return;
     state.lang = lang;
+    state.revealed = false; // réinitialisée à chaque changement de langue
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     const select = $("#lang-select");
@@ -967,10 +1315,23 @@
       setLanguage(event.target.value);
     });
 
-    // Boutons « Réessayer » (états erreur) : relancent les fetch.
+    // Boutons « Réessayer » (états erreur), résultats seuls, et bascule
+    // anti-spoiler.
     document.addEventListener("click", (event) => {
       if (event.target.closest?.('[data-action="retry"]')) {
         loadAll();
+        return;
+      }
+      if (event.target.closest?.('[data-action="retry-results"]')) {
+        loadResultsOnly();
+        return;
+      }
+      if (event.target.closest?.('[data-action="toggle-spoiler"]')) {
+        state.revealed = !state.revealed;
+        renderAll(); // re-rendu sans refetch
+        // Focus conservé/restauré sur le bouton de révélation.
+        document.querySelector('[data-action="toggle-spoiler"]')?.focus();
+        return;
       }
       const icsBtn = event.target.closest?.(".cal-btn");
       if (icsBtn) {
