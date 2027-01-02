@@ -170,6 +170,14 @@ const I18N = {
     "favorites.note.syncError": "Synchronisation impossible : enregistrés sur cet appareil.",
     "favorites.limit": "Limite de favoris atteinte.",
     "news.error": "Impossible de charger les actualités.",
+    "timezone.gmt": "GMT",
+    "timezone.device": "Heure de l'appareil",
+    "timezone.city.casablanca": "Casablanca",
+    "timezone.city.london": "Londres",
+    "timezone.city.paris": "Paris",
+    "timezone.city.riyadh": "Riyad",
+    "timezone.city.toronto": "Toronto",
+    "timezone.ariaLabel": "Fuseau horaire : {value}",
   },
   en: {
     "meta.title": "Pitchside — Football: scores, news, standings",
@@ -285,6 +293,14 @@ const I18N = {
     "favorites.note.syncError": "Sync failed: saved on this device.",
     "favorites.limit": "Favourites limit reached.",
     "news.error": "Could not load the news.",
+    "timezone.gmt": "GMT",
+    "timezone.device": "Device time",
+    "timezone.city.casablanca": "Casablanca",
+    "timezone.city.london": "London",
+    "timezone.city.paris": "Paris",
+    "timezone.city.riyadh": "Riyadh",
+    "timezone.city.toronto": "Toronto",
+    "timezone.ariaLabel": "Time zone: {value}",
   },
   ar: {
     "meta.title": "بيتشسايد — كرة القدم: النتائج والأخبار والترتيب",
@@ -402,6 +418,14 @@ const I18N = {
     "favorites.note.syncError": "تعذّرت المزامنة: محفوظة على هذا الجهاز.",
     "favorites.limit": "تم بلوغ الحد الأقصى للمفضلة.",
     "news.error": "تعذّر تحميل الأخبار.",
+    "timezone.gmt": "GMT",
+    "timezone.device": "وقت الجهاز",
+    "timezone.city.casablanca": "الدار البيضاء",
+    "timezone.city.london": "لندن",
+    "timezone.city.paris": "باريس",
+    "timezone.city.riyadh": "الرياض",
+    "timezone.city.toronto": "تورونتو",
+    "timezone.ariaLabel": "المنطقة الزمنية : {value}",
   },
 };
 
@@ -412,6 +436,70 @@ const I18N = {
 const LOCALES = { fr: "fr-FR", en: "en-GB", ar: "ar-EG-u-nu-latn" };
 const STORAGE_KEY = "pitchside.lang";
 const CASABLANCA_TZ = "Africa/Casablanca";
+
+/** [Timezone] Résout le fuseau horaire choisi en identifiant IANA valide.
+ *  "device" → fuseau de l'appareil (Intl), repli "UTC".
+ *  Autres valeurs → déjà validées par sanitizeSettingsPatch. */
+function resolveTimeZone(tz) {
+  if (tz === "device") {
+    try {
+      const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return resolved || "UTC";
+    } catch {
+      return "UTC";
+    }
+  }
+  return tz;
+}
+
+/** [Timezone] Convertit une date ISO UTC en { date: "YYYY-MM-DD", time: "HH:mm" }
+ *  dans le fuseau donné. Repli défensif sur "UTC" si le fuseau lève.
+ *  Renvoie null si la date est invalide. */
+function toZoned(iso, tz) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const resolved = resolveTimeZone(tz);
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: resolved,
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false,
+    }).formatToParts(date);
+    const get = (type) => parts.find((p) => p.type === type)?.value ?? "";
+    return {
+      date: `${get("year")}-${get("month")}-${get("day")}`,
+      time: `${get("hour")}:${get("minute")}`,
+    };
+  } catch {
+    // Repli sur UTC si le fuseau résolu est invalide
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "UTC",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false,
+    }).formatToParts(date);
+    const get = (type) => parts.find((p) => p.type === type)?.value ?? "";
+    return {
+      date: `${get("year")}-${get("month")}-${get("day")}`,
+      time: `${get("hour")}:${get("minute")}`,
+    };
+  }
+}
+
+/** [Timezone] Date calendaire YYYY-MM-DD dans le fuseau choisi, décalée de
+ *  offsetDays jours par rapport à la date du jour (même fuseau).
+ *  Utilise midi local (T12:00:00) comme base pour éviter les traversées de minuit.
+ *  Renvoie null si la date de base est invalide. */
+function zonedDate(offsetDays = 0, tz) {
+  const base = toZoned(Date.now(), tz)?.date;
+  if (!base) return null;
+  const date = new Date(`${base}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return null;
+  date.setDate(date.getDate() + offsetDays);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 const state = {
   lang: "fr",
@@ -494,6 +582,7 @@ function defaultSettings() {
     ticker: true,
     tickerSpeed: "normal",
     spoiler: false,
+    timeZone: "UTC",
   };
 }
 
@@ -526,6 +615,14 @@ function sanitizeSettingsPatch(input) {
       || input.tickerSpeed === "normal"
       || input.tickerSpeed === "fast") {
     clean.tickerSpeed = input.tickerSpeed;
+  }
+  // timeZone : valeurs exactes autorisées, sinon la clé est ignorée.
+  const ALLOWED_TIMEZONES = [
+    "UTC", "device", "Africa/Casablanca", "Europe/London",
+    "Europe/Paris", "Asia/Riyadh", "America/Toronto",
+  ];
+  if (typeof input.timeZone === "string" && ALLOWED_TIMEZONES.includes(input.timeZone)) {
+    clean.timeZone = input.timeZone;
   }
   return clean;
 }
@@ -696,52 +793,19 @@ function fmtRelative(iso) {
   return rtf.format(0, "minute");
 }
 
-/** [4][G] Convertit une date/heure UTC en YYYY-MM-DD et HH:mm Casablanca. */
-function toCasablanca(iso) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: CASABLANCA_TZ,
-    year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hour12: false,
-  }).formatToParts(date);
-  const get = (type) => parts.find((p) => p.type === type)?.value ?? "";
-  return {
-    date: `${get("year")}-${get("month")}-${get("day")}`,
-    time: `${get("hour")}:${get("minute")}`,
-  };
-}
-
-/** [Jour] Date calendaire YYYY-MM-DD à Casablanca, décalée de offsetDays jours
- *  par rapport à la date du jour (Casablanca). Robuste face à UTC/DST : la
- *  date de base vient de toCasablanca (Intl, donc fuseau géré) et le décalage
- *  s'applique sur une date locale à MIDI — ajouter ou retirer des jours à
- *  midi ne traverse jamais minuit, aucun décalage de fuseau n'est possible.
- *  Renvoie null si la date de base est inexploitable (défensif). */
-function casablancaDate(offsetDays = 0) {
-  const base = toCasablanca(Date.now())?.date; // YYYY-MM-DD à Casablanca
-  if (!base) return null;
-  const date = new Date(`${base}T12:00:00`); // midi local, jamais minuit
-  if (Number.isNaN(date.getTime())) return null;
-  date.setDate(date.getDate() + offsetDays);
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 function rowToDate(row) {
   if (row.match_date) return String(row.match_date).slice(0, 10);
+  const tz = state.settings?.timeZone ?? "UTC";
   if (row.date) {
-    const converted = toCasablanca(row.date);
+    const converted = toZoned(row.date, tz);
     if (converted) return converted.date;
     return String(row.date).slice(0, 10);
   }
   if (Number.isFinite(row.timestamp)) {
-    const converted = toCasablanca(row.timestamp * 1000);
+    const converted = toZoned(row.timestamp * 1000, tz);
     if (converted) return converted.date;
   }
-  return toCasablanca(Date.now())?.date ?? new Date().toISOString().slice(0, 10);
+  return toZoned(Date.now(), tz)?.date ?? new Date().toISOString().slice(0, 10);
 }
 
 /** [4] Normalise une valeur numérique (string, number, null) → number | null. */
@@ -1438,12 +1502,13 @@ function adaptScores(payload) {
     const awayPenalties = toNumber(row.away_penalties);
     const hasPenalties = homePenalties !== null && awayPenalties !== null;
 
-    // [G] Heure du match convertie en Casablanca.
+    // [G] Heure du match convertie dans le fuseau choisi.
     let kickoffTime = "";
+    const tz = state.settings?.timeZone ?? "UTC";
     if (row.match_time) {
       kickoffTime = String(row.match_time).slice(0, 5);
     } else if (row.date) {
-      const converted = toCasablanca(row.date);
+      const converted = toZoned(row.date, tz);
       kickoffTime = converted?.time ?? "";
     }
 
@@ -1481,6 +1546,15 @@ function adaptScores(payload) {
   }
 
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** [Timezone] Ré-adapte les matchs depuis la donnée brute stockée
+ *  (state.data.fixturesRaw) selon le fuseau courant. Ne fait rien si
+ *  aucune donnée brute n'est disponible. */
+function readaptFixtures() {
+  if (state.data.fixturesRaw) {
+    state.data.fixtures = adaptScores(state.data.fixturesRaw);
+  }
 }
 
 const LEAGUE_NAMES = {
@@ -2140,6 +2214,8 @@ async function loadResource(key) {
   let adapted;
 
   if (key === "fixtures") {
+    // Conserve la donnée brute pour ré-adaptation au changement de fuseau
+    state.data.fixturesRaw = payload;
     adapted = adaptScores(payload);
   } else {
     adapted = payload;
@@ -2658,6 +2734,61 @@ function buildIcsContent(match) {
   return `${lines.join("\r\n")}\r\n`;
 }
 
+/** [Timezone] Libellé traduit du fuseau courant pour l'affichage.
+ *  "UTC" → "GMT", "device" → "Heure de l'appareil", ville → nom traduit. */
+function timezoneLabel(tz) {
+  switch (tz) {
+    case "UTC":
+      return t("timezone.gmt");
+    case "device":
+      return t("timezone.device");
+    case "Africa/Casablanca":
+      return t("timezone.city.casablanca");
+    case "Europe/London":
+      return t("timezone.city.london");
+    case "Europe/Paris":
+      return t("timezone.city.paris");
+    case "Asia/Riyadh":
+      return t("timezone.city.riyadh");
+    case "America/Toronto":
+      return t("timezone.city.toronto");
+    default:
+      return t("timezone.gmt");
+  }
+}
+
+/** [Timezone] Rend (idempotent) un lien vers #parametres affichant le fuseau
+ *  courant, placé juste après #fixtures-title. Cible ≥ 24×24 px, accessible. */
+function renderTimeZoneLink() {
+  const title = document.getElementById("fixtures-title");
+  if (!title) return;
+
+  const tz = state.settings?.timeZone ?? "UTC";
+  const label = timezoneLabel(tz);
+  const ariaLabel = t("timezone.ariaLabel", { value: label });
+
+  // Cherche un lien existant (créé par un appel précédent)
+  let link = title.nextElementSibling;
+  if (link && link.matches && link.matches("a.fixtures-timezone")) {
+    // Met à jour le lien existant
+    link.textContent = label;
+    link.setAttribute("aria-label", ariaLabel);
+    return;
+  }
+
+  // Crée le lien
+  link = document.createElement("a");
+  link.className = "fixtures-timezone";
+  link.setAttribute("href", "#parametres");
+  link.textContent = label;
+  link.setAttribute("aria-label", ariaLabel);
+  // Style inline pour cible ≥ 24×24 px
+  link.style.cssText = "display:inline-flex;align-items:center;min-width:24px;min-height:24px";
+
+  // Insère juste après le titre
+  title.insertAdjacentElement("afterend", link);
+}
+
 /** [ICS] Télécharge le .ics d'un match via Blob + <a download> ; l'élément
  *  éphémère et l'objet URL sont nettoyés immédiatement après le clic. */
 function downloadMatchIcs(match) {
@@ -2806,16 +2937,21 @@ function renderFixtures() {
   // État d'erreur global : message seul (pas de rendu du jour).
   if (state.fixturesError && !(state.data.fixtures ?? []).length) {
     root.innerHTML = fixturesErrorMarkup();
+    renderTimeZoneLink();
     return;
   }
 
-  // [Jour unique] Seul le jour casablancaDate(state.dayOffset) est rendu
+  // [Jour unique] Seul le jour zonedDate(state.dayOffset) est rendu
   // (hier, aujourd'hui ou demain). Les matchs d'un autre jour sont ignorés.
-  // Repli défensif : si casablancaDate échoue, les jours renvoyés par l'API
+  // Repli défensif : si zonedDate échoue, les jours renvoyés par l'API
   // sont affichés tels quels.
   const days = state.data.fixtures ?? [];
-  const selectedDate = casablancaDate(state.dayOffset);
+  const tz = state.settings?.timeZone ?? "UTC";
+  const selectedDate = zonedDate(state.dayOffset, tz);
   const matchesByDate = new Map(days.map((day) => [day.date, day.matches]));
+
+  // Lien fuseau horaire près du titre (idempotent, mis à jour à chaque rendu)
+  renderTimeZoneLink();
 
   // Filtres : compétition (ET logique avec « Mes favoris seulement »). Le jour
   // sans match après filtrage affiche le message fixtures.dayEmpty.
@@ -3035,11 +3171,12 @@ function renderRibbon() {
     return;
   }
 
-  // [Ribbon] TOUS les matchs d'AUJOURD'HUI (day.date === casablancaDate(0)),
+  // [Ribbon] TOUS les matchs d'AUJOURD'HUI (day.date === zonedDate(0)),
   // quel que soit state.dayOffset, tous statuts confondus, SANS compFilter ni
   // favoritesOnly, dans l'ordre source de day.matches. Erreur API ou date
   // inexploitable → 0 match → bandeau masqué (jamais de données figées).
-  const today = state.fixturesError ? null : casablancaDate(0);
+  const tz = state.settings?.timeZone ?? "UTC";
+  const today = state.fixturesError ? null : zonedDate(0, tz);
   const matches = today
     ? (state.data.fixtures ?? []).flatMap((day) =>
         day.date === today ? (day.matches ?? []) : [])
@@ -3789,15 +3926,16 @@ async function refreshFixtures({ silent = false } = {}) {
   }
   try {
     // UNE SEULE requête fixtures par rafraîchissement : fenêtre fixe
-    // casablancaDate(-1) → casablancaDate(1) (hier, aujourd'hui, demain),
+    // zonedDate(-2) → zonedDate(2) (avant-hier à après-demain),
     // quel que soit le jour affiché — le changement de jour est purement
     // client. Repli défensif : si le calcul de date échoue, requête lang
     // seule (défaut serveur).
     const baseUrl = API_CONFIG.endpoints.fixtures.replace(
       "{lang}", encodeURIComponent(state.lang),
     );
-    const from = casablancaDate(-1);
-    const to = casablancaDate(1);
+    const tz = state.settings?.timeZone ?? "UTC";
+    const from = zonedDate(-2, tz);
+    const to = zonedDate(2, tz);
     const url = from && to ? `${baseUrl}&from=${from}&to=${to}` : baseUrl;
     const { data, meta } = await apiGetWithMeta(url);
     // Réponse obsolète : la langue (ou la génération) a changé pendant la
@@ -3806,6 +3944,7 @@ async function refreshFixtures({ silent = false } = {}) {
         || fixturesGeneration !== state.fixturesGeneration) {
       return { ok: false, obsolete: true };
     }
+    state.data.fixturesRaw = data;
     state.data.fixtures = adaptScores(data);
     state.fixturesError = false;
     state.fixturesMeta = meta;
@@ -4474,6 +4613,10 @@ function pitchsideSetSettings(partiel) {
   const previous = { ...state.settings };
   mergeSettingsPatch(sanitizeSettingsPatch(partiel));
   saveSettings();
+  // Ré-adaptation des matchs si le fuseau a changé
+  if (previous.timeZone !== state.settings.timeZone) {
+    readaptFixtures();
+  }
   resetRevealedIfSpoilerChanged(previous);
   renderAll();
   refreshTicker();
@@ -4486,8 +4629,13 @@ function pitchsideSetSettings(partiel) {
  *  « pitchside:change ». Renvoie une copie des réglages par défaut. */
 function pitchsideResetSettings() {
   const previous = { ...state.settings };
-  state.settings = defaultSettings();
+  const defaults = defaultSettings();
+  state.settings = defaults;
   try { localStorage.removeItem(SETTINGS_KEY); } catch { /* stockage indisponible */ }
+  // Ré-adaptation des matchs si le fuseau a changé par rapport aux défauts
+  if (previous.timeZone !== defaults.timeZone) {
+    readaptFixtures();
+  }
   resetRevealedIfSpoilerChanged(previous);
   renderAll();
   refreshTicker();

@@ -217,6 +217,18 @@
               </label>
             </div>
           </fieldset>
+          <div class="settings-field">
+            <label class="settings-field__label" for="settings-timezone" data-settings-i18n="settings.timeZoneLabel">Fuseau horaire</label>
+            <select id="settings-timezone" class="settings-input">
+              <option value="UTC">GMT</option>
+              <option value="device" data-settings-i18n="settings.tzDevice">Heure de mon appareil</option>
+              <option value="Africa/Casablanca" data-settings-i18n="settings.tzCasablanca">Casablanca</option>
+              <option value="Europe/London" data-settings-i18n="settings.tzLondon">Londres</option>
+              <option value="Europe/Paris" data-settings-i18n="settings.tzParis">Paris</option>
+              <option value="Asia/Riyadh" data-settings-i18n="settings.tzRiyadh">Riyad</option>
+              <option value="America/Toronto" data-settings-i18n="settings.tzToronto">Toronto</option>
+            </select>
+          </div>
 
           <div class="settings-switch">
             <button type="button" role="switch" aria-checked="false" id="settings-spoiler"

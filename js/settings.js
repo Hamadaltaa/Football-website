@@ -98,7 +98,14 @@
       "settings.sessionExpired": "Session expirée. Reconnecte-toi.",
       "settings.networkError": "Suppression impossible pour le moment. Réessaie.",
       "settings.error": "Une erreur est survenue.",
-      "settings.bootError": "L'application n'a pas pu démarrer. Actualise la page."
+      "settings.bootError": "L'application n'a pas pu démarrer. Actualise la page.",
+      "settings.timeZoneLabel": "Fuseau horaire",
+      "settings.tzDevice": "Heure de mon appareil",
+      "settings.tzCasablanca": "Casablanca",
+      "settings.tzLondon": "Londres",
+      "settings.tzParis": "Paris",
+      "settings.tzRiyadh": "Riyad",
+      "settings.tzToronto": "Toronto"
     },
     en: {
       "settings.gearAria": "Settings",
@@ -171,7 +178,14 @@
       "settings.sessionExpired": "Session expired. Sign in again.",
       "settings.networkError": "Account deletion is unavailable right now. Try again.",
       "settings.error": "An error occurred.",
-      "settings.bootError": "The app could not start. Refresh the page."
+      "settings.bootError": "The app could not start. Refresh the page.",
+      "settings.timeZoneLabel": "Time zone",
+      "settings.tzDevice": "Device time",
+      "settings.tzCasablanca": "Casablanca",
+      "settings.tzLondon": "London",
+      "settings.tzParis": "Paris",
+      "settings.tzRiyadh": "Riyadh",
+      "settings.tzToronto": "Toronto"
     },
     ar: {
       "settings.gearAria": "الإعدادات",
@@ -244,7 +258,14 @@
       "settings.sessionExpired": "انتهت الجلسة. سجّل الدخول مرة أخرى.",
       "settings.networkError": "تعذّر حذف الحساب حاليًا. أعد المحاولة.",
       "settings.error": "حدث خطأ.",
-      "settings.bootError": "تعذّر تشغيل التطبيق. حدّث الصفحة."
+      "settings.bootError": "تعذّر تشغيل التطبيق. حدّث الصفحة.",
+      "settings.timeZoneLabel": "المنطقة الزمنية",
+      "settings.tzDevice": "وقت الجهاز",
+      "settings.tzCasablanca": "الدار البيضاء",
+      "settings.tzLondon": "لندن",
+      "settings.tzParis": "باريس",
+      "settings.tzRiyadh": "الرياض",
+      "settings.tzToronto": "تورونتو"
     }
   };
 
@@ -749,6 +770,9 @@
     if (!settings) return;
 
     var lang = getLangSafe();
+
+    // Fuseau horaire
+    if (els.timezone) els.timezone.value = settings.timeZone;
 
     // ids des équipes favorites (pour libellés Ajouter/Retirer)
     favTeamIds = new Set();
@@ -1525,6 +1549,7 @@
     els.nameSave = document.getElementById("settings-name-save");
     els.nameError = document.getElementById("settings-name-error");
     els.nameStatus = document.getElementById("settings-name-status");
+    els.timezone = document.getElementById("settings-timezone");
     speedRadios = toArray(document.querySelectorAll('input[name="settings-ticker-speed"]'));
     langRadios = toArray(document.querySelectorAll('input[name="settings-lang"]'));
   }
@@ -1567,6 +1592,18 @@
     // Pseudo (formulaire #settings-name-form) : éléments possibilitynels
     if (els.nameInput) els.nameInput.addEventListener("input", onNameInput);
     if (els.nameForm) els.nameForm.addEventListener("submit", onNameSubmit);
+
+    // Fuseau horaire
+    if (els.timezone) {
+      els.timezone.addEventListener("change", function () {
+        var value = els.timezone.value;
+        try {
+          window.Pitchside.setSettings({ timeZone: value });
+        } catch (err) {
+          announce(t("settings.error"));
+        }
+      });
+    }
   }
 
   /* ----------------------------------------------------------------------

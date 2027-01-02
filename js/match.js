@@ -6,7 +6,7 @@
      GET /api/fixtures/{id}/h2h?lang=...     → confrontations directes
    Conventions réutilisées de js/team.js : API_BASE (localhost/railway),
    TIMEOUT_MS, ApiError/fetchJson, textOrDash/toNumber, renderLogo (repli
-   initiales), formatCasablancaDate/Time (Africa/Casablanca), timers de
+   initiales), formatZonedDate/Time (fuseau utilisateur), timers de
    retrait du bouton calendrier au coup d'envoi, applyStaticI18n,
    setLanguage avec history.replaceState, génération anti-course.
    ICS délégué à window.PitchsideIcs (js/ics.js, défensif). Aucune
@@ -33,9 +33,17 @@
   const TIMEOUT_MS = 10000;
   const STORAGE_KEY = "pitchside.lang";
   const SETTINGS_KEY = "pitchside.settings";
-  const CASABLANCA_TZ = "Africa/Casablanca";
   const LOCALES = { fr: "fr-FR", en: "en-GB", ar: "ar-EG-u-nu-latn" };
   const VALID_LANGS = new Set(["fr", "en", "ar"]);
+  const ALLOWED_TIMEZONES = new Set([
+    "UTC",
+    "device",
+    "Africa/Casablanca",
+    "Europe/London",
+    "Europe/Paris",
+    "Asia/Riyadh",
+    "America/Toronto",
+  ]);
 
   /** Plafond natif setTimeout (~24,85 jours) : au-delà, on rearme en tranches. */
   const MAX_TIMEOUT_MS = 2147483000;
@@ -200,6 +208,7 @@
     spoilerActive: false,   // réglage « pitchside.settings ».spoiler === true
     revealed: false,        // révélation en mémoire (non persistée)
     h2h: { status: null, list: [], reasonKey: null },
+    timeZone: "UTC",        // fuseau utilisateur : "UTC" | "device" | nom IANA
     // status : "loading" | "ok" | "error" | null ; reasonKey : clé i18n d'erreur
   };
 
@@ -308,6 +317,23 @@
     }
   }
 
+  /** Fuseau horaire utilisateur : lit localStorage[SETTINGS_KEY].timeZone.
+   *  Valeurs autorisées : ALLOWED_TIMEZONES. "device" = fuseau du navigateur.
+   *  JSON invalide, clé absente, stockage indisponible, valeur invalide → "UTC". */
+  function readTimeZoneSetting() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return "UTC";
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return "UTC";
+      const tz = parsed.timeZone;
+      if (typeof tz !== "string") return "UTC";
+      return ALLOWED_TIMEZONES.has(tz) ? tz : "UTC";
+    } catch {
+      return "UTC";
+    }
+  }
+
   /** Instant du coup d'envoi (ms epoch) : timestamp (secondes) puis date ISO. */
   function matchKickoffMs(match) {
     const ts = toNumber(match?.timestamp);
@@ -328,11 +354,19 @@
     return Number.isFinite(ms) ? ms : 0;
   }
 
-  /** Heure HH:mm à Casablanca dans la langue courante (chiffres latins en ar). */
-  function formatCasablancaTime(date) {
+  /** Renvoie le timeZone pour Intl : undefined si "device" (fuseau hôte/navigateur),
+   *  sinon le nom IANA (ex: "Africa/Casablanca", "UTC", etc.). */
+  function zonedTimeZone() {
+    const tz = state.timeZone;
+    if (tz === "device") return undefined;
+    return tz;
+  }
+
+  /** Heure HH:mm dans le fuseau utilisateur (chiffres latins en ar). */
+  function formatZonedTime(date) {
     try {
       return new Intl.DateTimeFormat(LOCALES[state.lang], {
-        timeZone: CASABLANCA_TZ,
+        timeZone: zonedTimeZone(),
         hour: "2-digit", minute: "2-digit", hour12: false,
       }).format(date);
     } catch {
@@ -340,16 +374,54 @@
     }
   }
 
-  /** Date lisible (jour mois) à Casablanca dans la langue courante. */
-  function formatCasablancaDate(date) {
+  /** Date lisible (jour mois) dans le fuseau utilisateur. */
+  function formatZonedDate(date) {
     try {
       return new Intl.DateTimeFormat(LOCALES[state.lang], {
-        timeZone: CASABLANCA_TZ,
+        timeZone: zonedTimeZone(),
         weekday: "short", day: "numeric", month: "short",
       }).format(date);
     } catch {
       return "";
     }
+  }
+
+  /** Libellés de fuseau par langue (affichés près de l'heure de coup d'envoi). */
+  const TZ_LABELS = {
+    fr: {
+      UTC: "GMT",
+      device: "heure de l'appareil",
+      "Africa/Casablanca": "Casablanca",
+      "Europe/London": "Londres",
+      "Europe/Paris": "Paris",
+      "Asia/Riyadh": "Riyad",
+      "America/Toronto": "Toronto",
+    },
+    en: {
+      UTC: "GMT",
+      device: "device time",
+      "Africa/Casablanca": "Casablanca",
+      "Europe/London": "London",
+      "Europe/Paris": "Paris",
+      "Asia/Riyadh": "Riyadh",
+      "America/Toronto": "Toronto",
+    },
+    ar: {
+      UTC: "توقيت غرينتش",
+      device: "وقت الجهاز",
+      "Africa/Casablanca": "الدار البيضاء",
+      "Europe/London": "لندن",
+      "Europe/Paris": "باريس",
+      "Asia/Riyadh": "الرياض",
+      "America/Toronto": "تورونتو",
+    },
+  };
+
+  /** Renvoie le libellé du fuseau courant dans la langue courante.
+   *  Repli : anglais, puis "GMT". */
+  function tzLabel() {
+    const byLang = TZ_LABELS[state.lang] ?? TZ_LABELS.en;
+    return byLang[state.timeZone] ?? byLang.UTC ?? TZ_LABELS.en.UTC;
   }
 
   /** URL d'une page de match (id numérique validé + langue encodée). */
@@ -658,11 +730,10 @@
       // L'heure d'un match à venir n'est pas un score : reste visible.
       const time =
         kickoffMs !== null
-          ? formatCasablancaTime(new Date(kickoffMs))
+          ? formatZonedTime(new Date(kickoffMs))
           : "";
-      cell.appendChild(
-        ltrBdi(time || "–", "font-size:var(--fs-sm);font-weight:700;color:var(--ink)"),
-      );
+      const timeNode = ltrBdi(time || "–", "font-size:var(--fs-sm);font-weight:700;color:var(--ink)");
+      cell.appendChild(timeNode);
     } else {
       cell.textContent = "–";
     }
@@ -711,13 +782,13 @@
     const isUpcomingNoScore =
       (status === "SCHEDULED" || status === "TIMED") && !hasScore;
 
-    /* Colonne info : heure (en-tête) ou date Casablanca (confrontations) ;
+    /* Colonne info : heure (en-tête) ou date (confrontations) ;
        masquée sur mobile par le CSS existant. */
     const info = el("div", "match-row__info");
     if (opts.info === "date") {
       const dateText =
         kickoffMs !== null
-          ? formatCasablancaDate(new Date(kickoffMs))
+          ? formatZonedDate(new Date(kickoffMs))
           : "";
       if (dateText) {
         info.appendChild(ltrBdi(dateText));
@@ -727,7 +798,7 @@
     } else {
       const time =
         kickoffMs !== null
-          ? formatCasablancaTime(new Date(kickoffMs))
+          ? formatZonedTime(new Date(kickoffMs))
           : "";
       if (time) {
         info.appendChild(ltrBdi(time));
@@ -754,7 +825,7 @@
        mi-temps avec minute elapsed), bouton calendrier si éligible. */
     const statusCell = el("div", "match-row__status");
     if (opts.showDateInStatus && kickoffMs !== null) {
-      const dateText = formatCasablancaDate(new Date(kickoffMs));
+      const dateText = formatZonedDate(new Date(kickoffMs));
       if (dateText) statusCell.appendChild(el("span", null, dateText));
     }
 
@@ -925,20 +996,22 @@
     }
     card.appendChild(metaRow);
 
-    /* Stade / date et heure du coup d'envoi (Africa/Casablanca). */
+    /* Stade / date et heure du coup d'envoi (fuseau utilisateur). */
     const infoRow = el("div", "fixtures-card__comp");
     infoRow.style.overflowWrap = "anywhere";
     infoRow.appendChild(el("span", null, textOrDash(fixture.venue)));
     const kickoffMs = matchKickoffMs(fixture);
     if (kickoffMs !== null) {
-      const dateText = formatCasablancaDate(new Date(kickoffMs));
-      const timeText = formatCasablancaTime(new Date(kickoffMs));
+      const dateText = formatZonedDate(new Date(kickoffMs));
+      const timeText = formatZonedTime(new Date(kickoffMs));
       if (dateText || timeText) {
         const dateTime = document.createElement("span");
         if (dateText) dateTime.appendChild(document.createTextNode(dateText));
         if (timeText) {
           if (dateText) dateTime.appendChild(document.createTextNode(" "));
           dateTime.appendChild(ltrBdi(timeText)); // chiffres isolés pour le RTL
+          dateTime.appendChild(document.createTextNode(" "));
+          dateTime.appendChild(document.createTextNode(tzLabel()));
         }
         infoRow.appendChild(dateTime);
       } else {
@@ -1291,6 +1364,7 @@
 
     state.lang = resolveLang();
     state.matchId = readMatchId();
+    state.timeZone = readTimeZoneSetting();
 
     document.documentElement.lang = state.lang;
     document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";

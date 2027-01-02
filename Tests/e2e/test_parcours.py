@@ -28,9 +28,10 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 pytestmark = pytest.mark.e2e
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# Africa/Casablanca est UTC+1 hors Ramadan (période de ces tests). On évite
-# `zoneinfo` dont la base IANA n'est pas toujours livrée sous Windows.
-TZ = timezone(timedelta(hours=1))
+# Le fuseau de référence est UTC (defaultSettings() de js/app.js renvoie
+# timeZone: "UTC"). `timezone.utc` suffit ; on évite `zoneinfo` dont la base
+# IANA n'est pas toujours livrée sous Windows.
+TZ = timezone.utc
 LANGS = ("fr", "ar")
 WIDTHS = (320, 1280)
 
@@ -182,18 +183,13 @@ STANDINGS_CODES = ("PL", "FL1", "PD", "BL1", "SA", "DED")
 
 
 class Dataset:
-    """Données simulées datées relativement à aujourd'hui (Africa/Casablanca).
+    """Données simulées datées relativement à aujourd'hui (UTC).
 
     « Aujourd'hui » est aligné sur l'horloge du NAVIGATEUR (``Intl`` avec
-    ``timeZone: "Africa/Casablanca"``, celui que lit l'application) par
-    ``sync_to()``, appelé avant la première requête /api/scores. L'horloge
-    Python de ce fichier (TZ fixe UTC+1) peut en effet différer de l'offset
-    réellement appliqué par le moteur JS selon la base tzdata/ICU : dans la
-    fenêtre [23:00, 24:00 UTC), Intl peut rendre UTC+0 au lieu de UTC+1 et
-    l'application afficherait un autre jour que celui attendu par les tests
-    (constaté : rows d'hier rendues comme aujourd'hui, ``wait_fixture_ids``
-    en timeout). Sans alignement, les tests dépendent de l'heure absolue à
-    laquelle la session démarre.
+    ``timeZone: "UTC"``, celui que lit l'application via ``defaultSettings()``)
+    par ``sync_to()``, appelé avant la première requête /api/scores. Le dataset
+    Python et le navigateur partagent ainsi la même date civile, indépendamment
+    de l'heure absolue à laquelle la session démarre.
     """
 
     def __init__(self, today: date | None = None) -> None:
@@ -206,6 +202,8 @@ class Dataset:
         self.today = today
         self.yesterday = today - timedelta(days=1)
         self.tomorrow = today + timedelta(days=1)
+        self.day_minus2 = today - timedelta(days=2)
+        self.day_plus2 = today + timedelta(days=2)
 
         self.day_dates = {
             "yesterday": self.yesterday,
@@ -555,6 +553,8 @@ class ApiRecorder:
         # Pannes injectées (un "once" est consommé à la première requête)
         self.scores_status = None
         self.scores_fail_once = None
+        # Liste de rencontres imposée par un test (remplace celles du dataset).
+        self.scores_rows = None
         self.fixture_status = None
         self.fixture_fail_once = None
         self.h2h_status = None
@@ -610,7 +610,8 @@ class ApiRecorder:
             if fail is not None:
                 self._json(route, fail, _error_payload(fail))
                 return
-            rows = [self.ds.localize_row(r, lang) for r in self.ds.all_rows]
+            source = self.ds.all_rows if self.scores_rows is None else self.scores_rows
+            rows = [self.ds.localize_row(r, lang) for r in source]
             self._json(route, 200, {"scores": rows, "season": 2026})
             return
 
@@ -741,7 +742,7 @@ def open_page(browser, base_url, dataset):
     base, _port = base_url
     contexts = []
 
-    def _open(api, lang, width, path="/index.html"):
+    def _open(api, lang, width, path="/index.html", settings=None, frozen_at: datetime | None = None):
         context = browser.new_context(
             viewport={"width": width, "height": 900},
             locale="ar-MA" if lang == "ar" else "fr-FR",
@@ -752,27 +753,41 @@ def open_page(browser, base_url, dataset):
             "try{localStorage.setItem('pitchside.lang', %s);}catch(e){}"
             % json.dumps(lang)
         )
+        # Réglages préchargés avant tout chargement de page (ex. timeZone pour
+        # le test de fuseau horaire). Le site les lit au démarrage via
+        # loadSettings() / defaultSettings().
+        if settings is not None:
+            context.add_init_script(
+                "try{localStorage.setItem('pitchside.settings', %s);}catch(e){}"
+                % json.dumps(settings)
+            )
         context.route("**/*", api.handler)
         page = context.new_page()
+        # Fige l'horloge du navigateur avant tout évaluation/goto pour que le
+        # site voie l'heure figée dès le chargement et que le dataset soit
+        # synchronisé sur la date figée.
+        if frozen_at is not None:
+            page.clock.install(time=frozen_at)
         # Marge confortable au-delà des attentes typiques (~1-2 s) : sous
         # charge CI, des waits de 6 s peuvent expirer de façon transitoire
         # (constaté) alors que l'application est correcte.
         page.set_default_timeout(15000)
-        if not dataset.synced:
-            # Aligne le dataset sur l'horloge « aujourd'hui » du navigateur
-            # (Intl Africa/Casablanca — celui que lit l'application) avant la
-            # première requête /api/scores. Voir la docstring de Dataset.
-            app_today = page.evaluate(
-                """() => {
-                    const parts = new Intl.DateTimeFormat("en-CA", {
-                        timeZone: "Africa/Casablanca",
-                        year: "numeric", month: "2-digit", day: "2-digit",
-                    }).formatToParts(new Date());
-                    const get = (t) => parts.find((p) => p.type === t)?.value ?? "";
-                    return `${get("year")}-${get("month")}-${get("day")}`;
-                }"""
-            )
-            dataset.sync_to(app_today)
+        # Aligne le dataset sur la date civile « aujourd'hui » du navigateur
+        # (Intl timeZone "UTC", le fuseau lu par l'application via
+        # defaultSettings()) avant la première requête /api/scores. Le dataset
+        # Python et le navigateur partagent ainsi la même date civile pour
+        # chaque page ouverte. Voir la docstring de Dataset.
+        app_today = page.evaluate(
+            """() => {
+                const parts = new Intl.DateTimeFormat("en-CA", {
+                    timeZone: "UTC",
+                    year: "numeric", month: "2-digit", day: "2-digit",
+                }).formatToParts(new Date());
+                const get = (t) => parts.find((p) => p.type === t)?.value ?? "";
+                return `${get("year")}-${get("month")}-${get("day")}`;
+            }"""
+        )
+        dataset.sync_to(app_today)
         logs = {"console_errors": [], "page_errors": []}
         page.on(
             "console",
@@ -897,13 +912,13 @@ def test_home_day_tabs_and_comp_filter(open_page, api, dataset, lang, width):
 
     wait_fixture_ids(page, dataset.all_today_ids)
 
-    # Une seule requête /api/scores au chargement, fenêtre hier → demain.
+    # Une seule requête /api/scores au chargement, fenêtre today-2 → today+2.
     scores_calls = api.requests_for("/api/scores")
     assert len(scores_calls) == 1
     query = scores_calls[0]["query"]
     assert query.get("lang") == [lang]
-    assert query.get("from") == [dataset.yesterday.isoformat()]
-    assert query.get("to") == [dataset.tomorrow.isoformat()]
+    assert query.get("from") == [dataset.day_minus2.isoformat()]
+    assert query.get("to") == [dataset.day_plus2.isoformat()]
 
     # Le bandeau montre toujours les 12 matchs d'aujourd'hui (pas le jour choisi).
     assert page.locator(
@@ -961,6 +976,59 @@ def test_home_day_tabs_and_comp_filter(open_page, api, dataset, lang, width):
     page.select_option("#comp-filter", "")
     wait_fixture_ids(page, dataset.all_today_ids)
     assert api.count("/api/scores") == 1, "Changement de jour/filtre ne doit pas refetcher"
+
+    assert_page_ok(page, logs, api, lang, width)
+
+
+# ---------------------------------------------------------------------------
+# Changement de fuseau sans rechargement (Riyadh)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("width", WIDTHS)
+@pytest.mark.parametrize("lang", LANGS)
+def test_timezone_change_no_reload_riyadh(open_page, api, dataset, lang, width):
+    """Changement de fuseau sans rechargement.
+
+    Horloge figée à 12:00 UTC. Un seul match, à 23:30 UTC ce jour-là, sans
+    match_date ni match_time (comme l'API réelle).
+      - UTC : onglet Aujourd'hui, 23:30, présent dans le bandeau.
+      - Asia/Riyadh sans rechargement : Demain à 02:30, hors du bandeau.
+    """
+    special_id = 9014
+    frozen = datetime(2026, 1, 2, 12, 0, 0, tzinfo=timezone.utc)
+    kickoff = datetime(2026, 1, 2, 23, 30, 0, tzinfo=timezone.utc)
+    api.scores_rows = [{
+        "id": special_id,
+        "date": kickoff.isoformat(),
+        "status": "SCHEDULED",
+        "elapsed": None,
+        "competition": LEAGUE_NAMES["PL"]["fr"],
+        "competition_code": "PL",
+        "home_team": CLUB_BY_ID[801][0],
+        "away_team": CLUB_BY_ID[802][0],
+        "home_team_id": 801,
+        "away_team_id": 802,
+        "home_score": None,
+        "away_score": None,
+        "home_logo": None,
+        "away_logo": None,
+    }]
+    pills = "#scores-ribbon-list .score-pill:not(.score-pill--clone)"
+
+    page, logs = open_page(api, lang, width, "/index.html", frozen_at=frozen)
+    row = page.locator(f'#fixtures .match-row[data-match-id="{special_id}"]')
+    row.wait_for()
+    assert row.locator(".match-row__score bdi").inner_text().strip() == "23:30"
+    assert page.locator(pills).count() == 1
+
+    page.evaluate("window.Pitchside.setSettings({timeZone: 'Asia/Riyadh'})")
+    row.wait_for(state="detached")
+    assert page.locator(pills).count() == 0
+
+    page.click('[data-action="day"][data-day="1"]')
+    row.wait_for()
+    assert row.locator(".match-row__score bdi").inner_text().strip() == "02:30"
+    assert api.count("/api/scores") == 1
 
     assert_page_ok(page, logs, api, lang, width)
 
