@@ -17,6 +17,7 @@ import re
 import sys
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Iterator
 
@@ -365,6 +366,80 @@ def _match_by_provider_id(session, provider_id: str):
         )
     ).one()
     return session.get(db.Match, external.match_id)
+
+
+# Détection déterministe de valeurs interdites (cotes) dans les cellules.
+# On extrait les jetons numériques entiers/décimaux au lieu de chercher une
+# sous-chaîne brute : un horodatage "...:00:15.553000" produit le jeton
+# "15.553000" (valeur 15.553), jamais le jeton "5.55". Les horodatages ISO
+# sont retirés avant l'extraction pour éviter tout faux positif résiduel
+# (par ex. une seconde "05" avec microsecondes "550000").
+_ISO_DATETIME_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}"
+    r"(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
+)
+_TIME_OF_DAY_RE = re.compile(r"(?<!\d)\d{2}:\d{2}:\d{2}(?:\.\d+)?")
+_NUMBER_TOKEN_RE = re.compile(
+    r"(?<![0-9A-Za-z])\d+(?:[.,]\d+)?(?![0-9A-Za-z])"
+)
+
+
+def _to_decimal(value) -> Decimal | None:
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _contains_forbidden_value(value, forbidden: set[Decimal]) -> bool:
+    """Vrai si ``value`` contient une valeur numérique interdite (récursif)."""
+    if value is None or isinstance(value, bool):
+        return False
+    if isinstance(value, Decimal):
+        return value in forbidden
+    if isinstance(value, (int, float)):
+        converted = _to_decimal(value)
+        return converted is not None and converted in forbidden
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8", errors="ignore")
+    if isinstance(value, str):
+        cleaned = _ISO_DATETIME_RE.sub(" ", value)
+        cleaned = _TIME_OF_DAY_RE.sub(" ", cleaned)
+        for token in _NUMBER_TOKEN_RE.findall(cleaned):
+            converted = _to_decimal(token.replace(",", "."))
+            if converted is not None and converted in forbidden:
+                return True
+        return False
+    if isinstance(value, dict):
+        return any(
+            _contains_forbidden_value(key, forbidden)
+            or _contains_forbidden_value(item, forbidden)
+            for key, item in value.items()
+        )
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(
+            _contains_forbidden_value(item, forbidden) for item in value
+        )
+    return _contains_forbidden_value(str(value), forbidden)
+
+
+def _scan_engine_for_value(engine, forbidden: set[Decimal]):
+    """Retourne les cellules (table, colonne, valeur) contenant une valeur interdite."""
+    inspector = sa.inspect(engine)
+    table_names = sorted(
+        set(inspector.get_table_names()) - {"sqlite_sequence"}
+    )
+    findings = []
+    with engine.connect() as connection:
+        for table_name in table_names:
+            rows = connection.execute(
+                sa.text(f'SELECT * FROM "{table_name}"')
+            ).mappings().all()
+            for row in rows:
+                for column_name, cell in row.items():
+                    if _contains_forbidden_value(cell, forbidden):
+                        findings.append((table_name, column_name, cell))
+    return findings
 
 
 # ---------------------------------------------------------------------------
@@ -1457,6 +1532,9 @@ def test_colonnes_hors_liste_ignorees_et_aucune_cote_stockee(database, capsys):
         assert column not in out
         assert column not in json.dumps(report)
 
+    forbidden_decimals = {
+        Decimal(value) for value in extra_values.values()
+    }
     engine = sa.create_engine(_sqlite_url(database))
     try:
         inspector = sa.inspect(engine)
@@ -1468,19 +1546,25 @@ def test_colonnes_hors_liste_ignorees_et_aucune_cote_stockee(database, capsys):
                 assert BETTING_PATTERN.search(column["name"]) is None, (
                     f"{table_name}.{column['name']}"
                 )
+        # Toutes les tables (données + import_runs/report) sont inspectées
+        # cellule par cellule : une cote stockée en nombre, en texte ou dans
+        # un JSON est toujours détectée, sans faux positif sur un horodatage.
+        findings = _scan_engine_for_value(engine, forbidden_decimals)
+        assert findings == []
         with engine.connect() as connection:
-            all_rows_text = ""
-            for table_name in sorted(table_names - {"import_runs"}):
+            all_cell_texts = []
+            for table_name in sorted(table_names):
                 rows = connection.execute(
                     sa.text(f'SELECT * FROM "{table_name}"')
-                ).all()
-                all_rows_text += str(rows)
+                ).mappings().all()
+                for row in rows:
+                    for cell in row.values():
+                        all_cell_texts.append(str(cell))
     finally:
         engine.dispose()
-    for forbidden in extra_values.values():
-        assert forbidden not in all_rows_text
-        assert forbidden not in json.dumps(report)
-    assert "B365H" not in all_rows_text
+    assert not _contains_forbidden_value(report, forbidden_decimals)
+    assert "B365H" not in json.dumps(report)
+    assert all("B365H" not in text for text in all_cell_texts)
 
     with _session_for(database) as session:
         match = session.scalars(sa.select(db.Match)).one()
@@ -1490,6 +1574,73 @@ def test_colonnes_hors_liste_ignorees_et_aucune_cote_stockee(database, capsys):
         assert session.scalars(sa.select(db.MatchExternalId)).one().provider_id == (
             "E0:2025-2026:Arsenal:Chelsea"
         )
+
+
+def test_detection_cote_deterministe_sans_faux_positif_horodatage():
+    forbidden = {
+        Decimal(value)
+        for value in ("9.87", "8.76", "7.65", "6.54", "5.43", "4.32", "5.55", "54321")
+    }
+    # Cause de l'échec intermittent historique : la sous-chaîne brute "5.55"
+    # apparaît dans un horodatage dont les secondes valent 15 et dont les
+    # microsecondes commencent par 55 ("...:15.55...").
+    timestamp = "2025-08-16 14:00:15.553000"
+    assert "5.55" in timestamp
+    assert not _contains_forbidden_value(timestamp, forbidden)
+    assert not _contains_forbidden_value(
+        datetime(2025, 8, 16, 14, 0, 5, 550000), forbidden
+    )
+    assert not _contains_forbidden_value("15.55", forbidden)
+    assert not _contains_forbidden_value(15.55, forbidden)
+    assert not _contains_forbidden_value(
+        {"started_at": timestamp, "count": 15.55, "sha": "abc123"}, forbidden
+    )
+    # Un jeton numérique noyé dans une chaîne hexadécimale n'est pas une cote.
+    assert not _contains_forbidden_value("ab54321cd", forbidden)
+
+    # Une cote réelle reste toujours détectée, nombre, texte ou JSON.
+    assert _contains_forbidden_value(5.55, forbidden)
+    assert _contains_forbidden_value("5.55", forbidden)
+    assert _contains_forbidden_value("cote=5.55", forbidden)
+    assert _contains_forbidden_value({"x": 5.55}, forbidden)
+    assert _contains_forbidden_value({"x": "5.55"}, forbidden)
+    assert _contains_forbidden_value([{"odds": ["5.55"]}], forbidden)
+    assert _contains_forbidden_value(json.dumps({"x": 5.55}), forbidden)
+    assert _contains_forbidden_value(54321, forbidden)
+    assert _contains_forbidden_value("54321", forbidden)
+
+    # Auto-vérification du scanneur sur une table arbitraire : toute colonne
+    # contenant une cote (REAL, TEXT, JSON texte) est trouvée.
+    engine = sa.create_engine("sqlite:///:memory:")
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "CREATE TABLE arbitrary ("
+                    "id INTEGER PRIMARY KEY, note TEXT, amount REAL, payload TEXT)"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO arbitrary VALUES "
+                    "(1, 'ok', 5.55, '{\"ok\": true}'),"
+                    "(2, 'cote=5.55', NULL, '{\"ok\": true}'),"
+                    "(3, 'ok', NULL, '{\"x\": 5.55}'),"
+                    "(4, :ts, NULL, '{\"ok\": true}')"
+                ),
+                {"ts": timestamp},
+            )
+        findings = _scan_engine_for_value(
+            engine, {Decimal("5.55")}
+        )
+        assert {column for _table, column, _cell in findings} == {
+            "note",
+            "amount",
+            "payload",
+        }
+        assert len(findings) == 3
+    finally:
+        engine.dispose()
 
 
 # ---------------------------------------------------------------------------
