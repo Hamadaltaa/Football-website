@@ -276,6 +276,35 @@
     return "fr";
   }
 
+  /** Renvoie le nom d'affichage d'un club dans la langue courante, résolu via
+   *  js/club-names.js (window.PitchsideClubs.name(id, repli, langue)).
+   *  Ne casse JAMAIS : si PitchsideClubs est absent ou lève, renvoie le nom reçu. */
+  function resolveClubName(teamId, fallback) {
+    var safe = fallback == null ? "" : String(fallback);
+    try {
+      if (window.PitchsideClubs && typeof window.PitchsideClubs.name === "function") {
+        var resolved = window.PitchsideClubs.name(teamId, safe, getLangSafe());
+        return resolved == null ? safe : String(resolved);
+      }
+    } catch (err) { /* ignore */ }
+    return safe;
+  }
+
+  /** Noms candidats (normalisés) pour la recherche : nom reçu, nom latin (« fr »)
+   *  et nom arabe (« ar »), via PitchsideClubs avec repli sur le nom reçu. */
+  function clubSearchNames(club) {
+    var candidates = [normalizeName(club.name)];
+    try {
+      if (window.PitchsideClubs && typeof window.PitchsideClubs.name === "function") {
+        var fr = window.PitchsideClubs.name(club.id, club.name, "fr");
+        var ar = window.PitchsideClubs.name(club.id, club.name, "ar");
+        candidates.push(normalizeName(fr == null ? club.name : fr));
+        candidates.push(normalizeName(ar == null ? club.name : ar));
+      }
+    } catch (err) { /* ignore */ }
+    return candidates;
+  }
+
   /** Traduit une clé ; vars remplace les jetons {nom}. Ne dépend PAS de
    *  window.Pitchside (repli fr) pour fonctionner même en cas d'échec d'amorçage. */
   function t(key, vars) {
@@ -302,7 +331,7 @@
     return String(value == null ? "" : value)
       .toLowerCase()
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "");
+      .replace(/[\u0300-\u036f\u064b-\u065f]/g, "");
   }
 
   /** Initiales décoratives (première + dernière lettre, ou une seule). */
@@ -311,11 +340,6 @@
     if (words.length === 0) return "";
     if (words.length === 1) return words[0].charAt(0).toUpperCase();
     return (words[0].charAt(0) + words[words.length - 1].charAt(0)).toUpperCase();
-  }
-
-  function firstLetter(value) {
-    var trimmed = String(value == null ? "" : value).trim();
-    return trimmed ? trimmed.charAt(0).toUpperCase() : "";
   }
 
   /** Renvoie l'URL si elle est strictement https (validée via new URL), sinon null. */
@@ -375,9 +399,10 @@
     li.className = "settings-club";
     li.appendChild(buildCrest(club.name, club.logo));
 
+    var displayName = resolveClubName(club.id, club.name);
     var name = document.createElement("span");
     name.className = "settings-club__name";
-    name.textContent = club.name;
+    name.textContent = displayName;
     li.appendChild(name);
 
     var isFav = favTeamIds.has(club.id);
@@ -387,8 +412,8 @@
     btn.setAttribute("data-club-id", String(club.id));
     btn.textContent = isFav ? t("settings.remove") : t("settings.add");
     btn.setAttribute("aria-label", isFav
-      ? t("settings.removeFromFavs", { name: club.name })
-      : t("settings.addToFavs", { name: club.name }));
+      ? t("settings.removeFromFavs", { name: displayName })
+      : t("settings.addToFavs", { name: displayName }));
     li.appendChild(btn);
     return li;
   }
@@ -400,9 +425,10 @@
     var club = clubById.get(team.id);
     li.appendChild(buildCrest(team.name, club ? club.logo : null));
 
+    var displayName = resolveClubName(team.id, team.name);
     var name = document.createElement("span");
     name.className = "settings-club__name";
-    name.textContent = team.name;
+    name.textContent = displayName;
     li.appendChild(name);
 
     var btn = document.createElement("button");
@@ -410,7 +436,7 @@
     btn.className = "btn btn--ghost settings-club__action";
     btn.setAttribute("data-club-id", String(team.id));
     btn.textContent = t("settings.remove");
-    btn.setAttribute("aria-label", t("settings.removeFromFavs", { name: team.name }));
+    btn.setAttribute("aria-label", t("settings.removeFromFavs", { name: displayName }));
     li.appendChild(btn);
     return li;
   }
@@ -459,10 +485,15 @@
     var result = [];
     for (var i = 0; i < state.clubs.length; i++) {
       var club = state.clubs[i];
-      var name = normalizeName(club.name);
+      // Chaque mot de la requête doit être trouvé dans AU MOINS UN des noms.
+      var candidates = clubSearchNames(club);
       var ok = true;
       for (var w = 0; w < words.length; w++) {
-        if (name.indexOf(words[w]) === -1) { ok = false; break; }
+        var found = false;
+        for (var c = 0; c < candidates.length; c++) {
+          if (candidates[c].indexOf(words[w]) !== -1) { found = true; break; }
+        }
+        if (!found) { ok = false; break; }
       }
       if (ok) result.push(club);
     }
@@ -624,12 +655,11 @@
   }
 
   function updatePreviewBadges() {
-    var homeName = els.preview.querySelector(".settings-preview__name--home");
-    var awayName = els.preview.querySelector(".settings-preview__name--away");
+    // Pastilles colorées SANS lettre : texte vide, classes conservées.
     var homeBadge = els.preview.querySelector(".settings-preview__badge--home");
     var awayBadge = els.preview.querySelector(".settings-preview__badge--away");
-    if (homeBadge && homeName) homeBadge.textContent = firstLetter(homeName.textContent);
-    if (awayBadge && awayName) awayBadge.textContent = firstLetter(awayName.textContent);
+    if (homeBadge) homeBadge.textContent = "";
+    if (awayBadge) awayBadge.textContent = "";
   }
 
   function renderTickerDemo(settings) {
