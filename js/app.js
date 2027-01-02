@@ -68,12 +68,13 @@ const I18N = {
     "sections.allScores": "Tous les scores", "sections.tables": "Classements",
     "sections.fullTable": "Classement complet",
     "sections.latestNews": "Dernières actualités", "sections.allNews": "Toute l'actualité",
-    // [Statuts] Abréviations identiques en FR/EN/AR (FT, HT, LIVE) : le
-    // libellé complet traduit vit dans status.*.full / status.live, exposé en
-    // title + texte visually-hidden ; le libellé abrégé visible n'est jamais
-    // remplacé. status.scheduled reste le libellé complet « programmé ».
-    "status.liveShort": "LIVE", "status.live": "En direct", "status.ht": "HT",
-    "status.ht.full": "Mi-temps", "status.ft": "FT", "status.ft.full": "Terminé",
+    // [Statuts] Abréviations VISIBLES par langue (FR: MT/Terminé/En direct,
+    // EN: HT/FT/LIVE, AR: استراحة/انتهت/مباشر) ; libellé complet traduit dans
+    // status.*.full / status.live (title + visually-hidden). Minute live :
+    // visible 67' (LTR), lu FR/EN "En direct 67'" / "Live 67'", AR "الدقيقة 67".
+    "status.liveShort": "En direct", "status.live": "En direct", "status.ht": "MT",
+    "status.ht.full": "Mi-temps", "status.ft": "Terminé", "status.ft.full": "Terminé",
+    "status.liveMinute": "En direct {m}'",
     "status.scheduled": "À venir", "status.postponed": "Reporté",
     "status.cancelled": "Annulé", "status.abandoned": "Abandonné",
     "status.suspended": "Suspendu", "status.interrupted": "Interrompu",
@@ -191,10 +192,13 @@ const I18N = {
     "sections.allScores": "All scores", "sections.tables": "Tables",
     "sections.fullTable": "Full table",
     "sections.latestNews": "Latest News", "sections.allNews": "All news",
-    // [Statuts] Abréviations identiques en FR/EN/AR (FT, HT, LIVE) ; libellés
-    // complets traduits dans status.*.full / status.live (voir bloc fr).
+    // [Statuts] Abréviations VISIBLES par langue (FR: MT/Terminé/En direct,
+    // EN: HT/FT/LIVE, AR: استراحة/انتهت/مباشر) ; libellé complet traduit dans
+    // status.*.full / status.live (title + visually-hidden). Minute live :
+    // visible 67' (LTR), lu FR/EN "En direct 67'" / "Live 67'", AR "الدقيقة 67".
     "status.liveShort": "LIVE", "status.live": "Live", "status.ht": "HT",
     "status.ht.full": "Half-time", "status.ft": "FT", "status.ft.full": "Full time",
+    "status.liveMinute": "Live {m}'",
     "status.scheduled": "Scheduled",
     "status.postponed": "Postponed", "status.cancelled": "Cancelled",
     "status.abandoned": "Abandoned", "status.suspended": "Suspended",
@@ -309,10 +313,13 @@ const I18N = {
     "sections.allScores": "كل النتائج", "sections.tables": "الترتيب",
     "sections.fullTable": "الترتيب الكامل",
     "sections.latestNews": "آخر الأخبار", "sections.allNews": "كل الأخبار",
-    // [Statuts] Abréviations identiques en FR/EN/AR (FT, HT, LIVE) ; libellés
-    // complets traduits dans status.*.full / status.live (voir bloc fr).
-    "status.liveShort": "LIVE", "status.live": "مباشر", "status.ht": "HT",
-    "status.ht.full": "استراحة", "status.ft": "FT", "status.ft.full": "انتهت",
+    // [Statuts] Abréviations VISIBLES par langue (FR: MT/Terminé/En direct,
+    // EN: HT/FT/LIVE, AR: استراحة/انتهت/مباشر) ; libellé complet traduit dans
+    // status.*.full / status.live (title + visually-hidden). Minute live :
+    // visible 67' (LTR), lu FR/EN "En direct 67'" / "Live 67'", AR "الدقيقة 67".
+    "status.liveShort": "مباشر", "status.live": "المباراة جارية الآن", "status.ht": "استراحة",
+    "status.ht.full": "استراحة بين الشوطين", "status.ft": "انتهت", "status.ft.full": "انتهت المباراة",
+    "status.liveMinute": "الدقيقة {m}",
     "status.scheduled": "قادمة", "status.postponed": "مؤجلة",
     "status.cancelled": "ملغاة", "status.abandoned": "متوقفة",
     "status.suspended": "معلقة", "status.interrupted": "متوقفة مؤقتاً",
@@ -2297,22 +2304,29 @@ function renderNews() {
    8. Rendu — scores & matchs
    -------------------------------------------------------------------------- */
 
-/** [Statuts] Abréviation internationale (FT, HT, LIVE) : isolée dans un
- *  <bdi dir="ltr"> en arabe (page RTL, comme les minutes) ; simple texte
- *  échappé dans les autres langues. Le libellé visible reste abrégé. */
+/** [Statuts] Abréviation visible (MT, Terminé, En direct, HT, FT, LIVE,
+ *  استراحة, انتهت, مباشر) : isolée dans <bdi dir="ltr"> UNIQUEMENT si le
+ *  texte ne contient PAS de caractères arabes (ex. abréviations latines) ;
+ *  les mots arabes (انتهت, استراحة, مباشر, etc.) NE SONT PAS wrappés.
+ *  En FR/EN : simple texte échappé (pas de wrap). Le libellé visible reste
+ *  abrégé. */
 function ltrAbbrev(text) {
   const escaped = esc(text);
-  return state.lang === "ar" ? `<bdi dir="ltr">${escaped}</bdi>` : escaped;
+  // Ne wrapper en LTR que les textes sans caractères arabes (latins, chiffres, etc.)
+  const hasArabic = /[\u0600-\u06FF]/.test(text);
+  return state.lang === "ar" && !hasArabic ? `<bdi dir="ltr">${escaped}</bdi>` : escaped;
 }
 
 /** [Statuts] Enveloppe d'un statut abrégé (liste + bandeau) : le libellé
  *  visible abrégé (visibleMarkup, déjà échappé / isolé LTR par l'appelant)
  *  est isolé des lecteurs d'écran (aria-hidden) et complété par un title +
  *  un texte complet (visually-hidden) TRADUITS — le libellé abrégé visible
- *  n'est jamais remplacé. className optionnel (badge-live dans la liste). */
-function statusAbbrevMarkup(visibleMarkup, fullText, className = "") {
+ *  n'est jamais remplacé. className optionnel (badge-live dans la liste).
+ *  style optionnel : attribut style échappé sur le span enveloppe (vide = absent). */
+function statusAbbrevMarkup(visibleMarkup, fullText, className = "", style = "") {
   const cls = className ? ` class="${esc(className)}"` : "";
-  return `<span${cls} title="${esc(fullText)}">`
+  const sty = style ? ` style="${esc(style)}"` : "";
+  return `<span${cls}${sty} title="${esc(fullText)}">`
     + `<span aria-hidden="true">${visibleMarkup}</span>`
     + `<span class="visually-hidden">${esc(fullText)}</span>`
     + `</span>`;
@@ -2321,20 +2335,25 @@ function statusAbbrevMarkup(visibleMarkup, fullText, className = "") {
 function statusMarkup(match) {
   switch (match.status) {
     // [Statuts] En cours : la minute FOURNIE par l'API (match.minute) sinon
-    // l'abréviation LIVE (identique en FR/EN/AR) — aucune minute n'est
-    // inventée depuis le coup d'envoi. title + texte complet (visually-
-    // hidden) = libellé traduit status.live, suffixé de la minute.
+    // l'abréviation liveShort — aucune minute n'est inventée depuis le coup
+    // d'envoi. title + texte complet (visually-hidden) = libellé traduit
+    // status.liveMinute (avec minute) ou status.live (sans minute).
     case "live": {
       const full = match.minute != null
-        ? `${t("status.live")} ${match.minute}'`
+        ? t("status.liveMinute", { m: match.minute })
         : t("status.live");
       const visible = match.minute != null
         ? `<bdi dir="ltr">${esc(match.minute)}'</bdi>`
         : ltrAbbrev(t("status.liveShort"));
-      return statusAbbrevMarkup(visible, full, "badge-live");
+      // Sans minute : le badge « En direct » (FR) dépasse 60 px à ≤760 px.
+      // Style inline minimal pour permettre le retour à la ligne (FR) sans
+      // affecter EN/AR (tiennent sur une ligne) ni le ticker.
+      const style = match.minute != null ? "" : "max-width:100%;white-space:normal";
+      return statusAbbrevMarkup(visible, full, "badge-live", style);
     }
-    // [Statuts] Abréviations identiques en FR/EN/AR (HT, FT) ; libellé
-    // complet traduit en title + visually-hidden (status.ht.full / ft.full).
+    // [Statuts] Abréviation visible par langue (FR: MT/Terminé, EN: HT/FT,
+    // AR: استراحة/انتهت) ; libellé complet traduit en title + visually-hidden
+    // (status.ht.full / ft.full).
     case "ht":
       return statusAbbrevMarkup(ltrAbbrev(t("status.ht")), t("status.ht.full"));
     case "ft":
@@ -2395,7 +2414,7 @@ function matchClockParts(match) {
  *  avec minute. Le libellé abrégé visible n'est jamais remplacé. */
 function matchClockFullLabel(match) {
   if (match.status === "ht") return t("status.ht.full");
-  if (match.minute != null) return `${t("status.live")} ${match.minute}'`;
+  if (match.minute != null) return t("status.liveMinute", { m: match.minute });
   return t("status.live");
 }
 
@@ -2404,17 +2423,23 @@ function matchClockText(match) {
   return matchClockParts(match).text;
 }
 
-/** [Clock] Markup de la clock : minute (toutes langues, comme l'existant) ou
- *  abréviation (en arabe) dans un isolat LTR <bdi dir="ltr"> ; le libellé
- *  visible est isolé (aria-hidden) et complété par le texte complet traduit
- *  en visually-hidden. Aucune autre injection HTML. */
+/** [Clock] Markup de la clock : minute (toutes langues) dans un isolat LTR
+ *  <bdi dir="ltr"> ; abréviation (HT, FT, LIVE, استراحة, انتهت, مباشر) :
+ *  en FR/EN texte simple échappé ; en AR mots arabes SANS wrap LTR (seule la
+ *  minute est wrappée). Le libellé visible est isolé (aria-hidden) et
+ *  complété par le texte complet traduit en visually-hidden. */
 function matchClockMarkup(match) {
   const { text, isMinute } = matchClockParts(match);
   if (!text) return "";
-  const visible = (isMinute || state.lang === "ar")
+  const visible = isMinute
     ? `<bdi dir="ltr">${esc(text)}</bdi>`
     : esc(text);
-  return `<span aria-hidden="true">${visible}</span>`
+  // Sans minute (live) : « En direct » dépasse 60 px à ≤760 px en FR.
+  // Style inline minimal sur le span visible seulement (pas le visually-hidden).
+  const style = match.status === "live" && !isMinute
+    ? ' style="max-width:100%;white-space:normal"'
+    : "";
+  return `<span aria-hidden="true"${style}>${visible}</span>`
     + `<span class="visually-hidden">${esc(matchClockFullLabel(match))}</span>`;
 }
 
@@ -2991,18 +3016,19 @@ function ribbonCenterParts(m) {
 }
 
 /** [Ribbon] Statut visible + statut accessible d'une pastille. Abréviations
- *  identiques en FR/EN/AR (minute fournie, HT, FT, LIVE) ; chaque abréviation
- *  porte un title + un texte complet (visually-hidden) traduits — le libellé
- *  abrégé visible n'est jamais remplacé. Statut inconnu :
- *  t("status.<statut>") si la clé existe dans les 3 langues, sinon le libellé
- *  brut de l'API ou « À venir ». */
+ *  VISIBLES par langue (FR: MT/Terminé/En direct, EN: HT/FT/LIVE,
+ *  AR: استراحة/انتهت/مباشر) ; chaque abréviation porte un title + un texte
+ *  complet (visually-hidden) traduits — le libellé abrégé visible n'est
+ *  jamais remplacé. Statut inconnu : t("status.<statut>") si la clé existe
+ *  dans les 3 langues, sinon le libellé brut de l'API ou « À venir ». */
 function ribbonStatusParts(m) {
   switch (m.status) {
-    // [Statuts] En cours : minute FOURNIE par l'API sinon LIVE — aucune
-    // minute inventée depuis le coup d'envoi.
+    // [Statuts] En cours : minute FOURNIE par l'API sinon liveShort — aucune
+    // minute inventée depuis le coup d'envoi. Libellé accessible via
+    // status.liveMinute (avec minute) ou status.live (sans minute).
     case "live": {
       const full = m.minute != null
-        ? `${t("status.live")} ${m.minute}'`
+        ? t("status.liveMinute", { m: m.minute })
         : t("status.live");
       const visible = m.minute != null
         ? `<bdi dir="ltr">${esc(m.minute)}'</bdi>`
