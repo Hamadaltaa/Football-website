@@ -9,6 +9,7 @@ import os
 import secrets
 import threading
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
@@ -79,6 +80,8 @@ FORGOT_TOTAL_RATE_LIMIT_MAX = 80
 FORGOT_TOTAL_RATE_LIMIT_WINDOW_SECONDS = 86400
 RESET_IP_RATE_LIMIT_MAX = 10
 RESET_IP_RATE_LIMIT_WINDOW_SECONDS = 900
+PROFILE_RATE_LIMIT_MAX = 10
+PROFILE_RATE_LIMIT_WINDOW_SECONDS = 3600
 # La purge est faite par clé selon son namespace dans _purge_rate_limit_locked.
 
 _rate_limit_lock = threading.Lock()
@@ -161,6 +164,43 @@ class ResetPasswordRequest(BaseModel):
 
     token: str
     password: str = Field(min_length=8, max_length=128)
+
+
+# Marques et commandes de direction Unicode (bidi) interdites dans un pseudo.
+_FORBIDDEN_PROFILE_BIDI_CHARS = frozenset(
+    "\u061c\u200e\u200f"
+    + "".join(chr(code) for code in range(0x202A, 0x202F))
+    + "".join(chr(code) for code in range(0x2066, 0x206A))
+)
+
+
+def _validate_profile_display_name(value: Any) -> str:
+    """Nettoie et valide un pseudo de mise à jour (utilisé par ProfileUpdateRequest)."""
+    if not isinstance(value, str):
+        raise ValueError("Le pseudo doit être une chaîne de caractères.")
+    for character in value:
+        if (
+            unicodedata.category(character) == "Cc"
+            or character in _FORBIDDEN_PROFILE_BIDI_CHARS
+        ):
+            raise ValueError("Le pseudo contient des caractères non autorisés.")
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Le pseudo ne peut pas être vide.")
+    if len(cleaned) < 2 or len(cleaned) > 30:
+        raise ValueError("Le pseudo doit contenir entre 2 et 30 caractères.")
+    return cleaned
+
+
+class ProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    display_name: str
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def _normalize_display_name(cls, value: Any) -> str:
+        return _validate_profile_display_name(value)
 
 
 # ---------------------------------------------------------------------------
@@ -392,6 +432,7 @@ def _rate_limit_window_for_namespace(namespace: str) -> float:
         "forgot_email": FORGOT_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
         "forgot_total": FORGOT_TOTAL_RATE_LIMIT_WINDOW_SECONDS,
         "reset_ip": RESET_IP_RATE_LIMIT_WINDOW_SECONDS,
+        "profile": PROFILE_RATE_LIMIT_WINDOW_SECONDS,
     }
     return windows.get(namespace, RATE_LIMIT_WINDOW_SECONDS)
 
@@ -679,6 +720,42 @@ def me(request: Request) -> dict[str, Any]:
 
 async def _read_raw_body(request: Request) -> bytes:
     return await request.body()
+
+
+@router.post("/profile")
+def update_profile(request: Request, raw_body: bytes = Depends(_read_raw_body)) -> dict[str, Any]:
+    token = _extract_bearer_token(request)
+    user_id = _read_user_id_from_token(token)
+    rate_key = ("profile", str(user_id))
+
+    # Limite vérifiée avant toute lecture et validation du corps : le 401 et le
+    # 429 gardent la priorité sur une erreur de format.
+    _check_and_record_rate_limit(
+        rate_key,
+        max_entries=PROFILE_RATE_LIMIT_MAX,
+        window_seconds=PROFILE_RATE_LIMIT_WINDOW_SECONDS,
+    )
+
+    try:
+        payload = ProfileUpdateRequest.model_validate_json(raw_body)
+    except ValidationError:
+        raise _error(
+            422,
+            "VALIDATION",
+            "Le pseudo doit contenir entre 2 et 30 caractères, sans caractères non autorisés.",
+        ) from None
+
+    with db.session_scope() as session:
+        user = session.get(db.User, user_id)
+        if user is None:
+            raise _token_invalid_error()
+        user.display_name = payload.display_name
+        user_payload = {
+            "id": user.id,
+            "email": user.email,
+            "display_name": user.display_name,
+        }
+    return {"user": user_payload}
 
 
 @router.post("/delete", status_code=204)
