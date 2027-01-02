@@ -981,7 +981,7 @@ def test_home_day_tabs_and_comp_filter(open_page, api, dataset, lang, width):
 
 
 # ---------------------------------------------------------------------------
-# Changement de fuseau sans rechargement (Riyadh)
+# Changement de fuseau sans rechargement (GMT+3)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("width", WIDTHS)
@@ -992,7 +992,7 @@ def test_timezone_change_no_reload_riyadh(open_page, api, dataset, lang, width):
     Horloge figée à 12:00 UTC. Un seul match, à 23:30 UTC ce jour-là, sans
     match_date ni match_time (comme l'API réelle).
       - UTC : onglet Aujourd'hui, 23:30, présent dans le bandeau.
-      - Asia/Riyadh sans rechargement : Demain à 02:30, hors du bandeau.
+      - GMT+3 sans rechargement : Demain à 02:30, hors du bandeau.
     """
     special_id = 9014
     frozen = datetime(2026, 1, 2, 12, 0, 0, tzinfo=timezone.utc)
@@ -1021,7 +1021,7 @@ def test_timezone_change_no_reload_riyadh(open_page, api, dataset, lang, width):
     assert row.locator(".match-row__score bdi").inner_text().strip() == "23:30"
     assert page.locator(pills).count() == 1
 
-    page.evaluate("window.Pitchside.setSettings({timeZone: 'Asia/Riyadh'})")
+    page.evaluate("window.Pitchside.setSettings({timeZone: 'Etc/GMT-3'})")
     row.wait_for(state="detached")
     assert page.locator(pills).count() == 0
 
@@ -1029,6 +1029,41 @@ def test_timezone_change_no_reload_riyadh(open_page, api, dataset, lang, width):
     row.wait_for()
     assert row.locator(".match-row__score bdi").inner_text().strip() == "02:30"
     assert api.count("/api/scores") == 1
+
+    assert_page_ok(page, logs, api, lang, width)
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+@pytest.mark.parametrize("lang", LANGS)
+def test_settings_timezone_stepper(open_page, api, lang, width):
+    """Boutons − / + (clavier) et « heure de mon appareil » dans les paramètres."""
+    page, logs = open_page(api, lang, width, "/index.html#parametres")
+    value = page.locator("#settings-tz-value")
+    plus = page.locator("#settings-tz-plus")
+    minus = page.locator("#settings-tz-minus")
+    device = page.locator("#settings-tz-device")
+    link = page.locator("a.fixtures-timezone")
+    assert value.inner_text() == "GMT"
+
+    plus.focus()
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    assert value.inner_text() == "GMT+2"
+    assert link.inner_text() == "GMT+2"
+
+    for _ in range(3):
+        minus.click()
+    assert value.inner_text() == "GMT\u22121"
+
+    for _ in range(20):
+        plus.click(force=True)
+    assert value.inner_text() == "GMT+14"
+    assert plus.get_attribute("aria-disabled") == "true"
+
+    device.click()
+    assert device.get_attribute("aria-checked") == "true"
+    minus.click()
+    assert device.get_attribute("aria-checked") == "false"
 
     assert_page_ok(page, logs, api, lang, width)
 

@@ -101,11 +101,8 @@
       "settings.bootError": "L'application n'a pas pu démarrer. Actualise la page.",
       "settings.timeZoneLabel": "Fuseau horaire",
       "settings.tzDevice": "Heure de mon appareil",
-      "settings.tzCasablanca": "Casablanca",
-      "settings.tzLondon": "Londres",
-      "settings.tzParis": "Paris",
-      "settings.tzRiyadh": "Riyad",
-      "settings.tzToronto": "Toronto"
+      "settings.tzMinus": "Retirer une heure",
+      "settings.tzPlus": "Ajouter une heure"
     },
     en: {
       "settings.gearAria": "Settings",
@@ -181,11 +178,8 @@
       "settings.bootError": "The app could not start. Refresh the page.",
       "settings.timeZoneLabel": "Time zone",
       "settings.tzDevice": "Device time",
-      "settings.tzCasablanca": "Casablanca",
-      "settings.tzLondon": "London",
-      "settings.tzParis": "Paris",
-      "settings.tzRiyadh": "Riyadh",
-      "settings.tzToronto": "Toronto"
+      "settings.tzMinus": "Subtract one hour",
+      "settings.tzPlus": "Add one hour"
     },
     ar: {
       "settings.gearAria": "الإعدادات",
@@ -261,11 +255,8 @@
       "settings.bootError": "تعذّر تشغيل التطبيق. حدّث الصفحة.",
       "settings.timeZoneLabel": "المنطقة الزمنية",
       "settings.tzDevice": "وقت الجهاز",
-      "settings.tzCasablanca": "الدار البيضاء",
-      "settings.tzLondon": "لندن",
-      "settings.tzParis": "باريس",
-      "settings.tzRiyadh": "الرياض",
-      "settings.tzToronto": "تورونتو"
+      "settings.tzMinus": "إنقاص ساعة",
+      "settings.tzPlus": "إضافة ساعة"
     }
   };
 
@@ -772,7 +763,7 @@
     var lang = getLangSafe();
 
     // Fuseau horaire
-    if (els.timezone) els.timezone.value = settings.timeZone;
+    renderTimeZone(settings.timeZone);
 
     // ids des équipes favorites (pour libellés Ajouter/Retirer)
     favTeamIds = new Set();
@@ -1169,6 +1160,81 @@
     });
   }
 
+  /* --- Fuseau horaire ----------------------------------------------------- */
+
+  var TZ_MIN = -12;
+  var TZ_MAX = 14;
+
+  /** Décalage actuel de l'appareil, en heures (peut valoir 5.5). */
+  function deviceOffset() {
+    return -new Date().getTimezoneOffset() / 60;
+  }
+
+  /** Décalage en heures d'une valeur de réglage. "Etc/GMT-3" vaut +3. */
+  function offsetOf(timeZone) {
+    if (timeZone === "device") return deviceOffset();
+    var match = /^Etc\/GMT([+-])(\d+)$/.exec(timeZone || "");
+    if (!match) return 0;
+    return (match[1] === "-" ? 1 : -1) * Number(match[2]);
+  }
+
+  function zoneFromOffset(offset) {
+    if (offset === 0) return "UTC";
+    return "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
+  }
+
+  function offsetLabel(offset) {
+    if (offset === 0) return "GMT";
+    var abs = Math.abs(offset);
+    var minutes = Math.round((abs % 1) * 60);
+    return "GMT" + (offset > 0 ? "+" : "\u2212") + Math.floor(abs)
+      + (minutes ? ":" + minutes : "");
+  }
+
+  /** aria-disabled (et non disabled) : le bouton garde le focus clavier. */
+  function setTzLimit(button, reached) {
+    if (!button) return;
+    button.setAttribute("aria-disabled", reached ? "true" : "false");
+    button.style.opacity = reached ? "0.4" : "";
+  }
+
+  function renderTimeZone(timeZone) {
+    var offset = offsetOf(timeZone);
+    if (els.tzValue) els.tzValue.textContent = offsetLabel(offset);
+    if (els.tzDevice) {
+      els.tzDevice.setAttribute("aria-checked", timeZone === "device" ? "true" : "false");
+    }
+    setTzLimit(els.tzMinus, offset <= TZ_MIN);
+    setTzLimit(els.tzPlus, offset >= TZ_MAX);
+  }
+
+  function saveTimeZone(value) {
+    try {
+      window.Pitchside.setSettings({ timeZone: value });
+    } catch (err) {
+      announce(t("settings.error"));
+    }
+  }
+
+  /** Avance ou recule d'une heure ; quitte le mode « heure de mon appareil ». */
+  function stepTimeZone(step) {
+    var current = offsetOf(window.Pitchside.getSettings().timeZone);
+    var next = step > 0 ? Math.floor(current) + 1 : Math.ceil(current) - 1;
+    if (next < TZ_MIN || next > TZ_MAX) return;
+    saveTimeZone(zoneFromOffset(next));
+  }
+
+  function onTimeZoneDevice() {
+    var current = window.Pitchside.getSettings().timeZone;
+    if (current !== "device") {
+      saveTimeZone("device");
+      return;
+    }
+    // Désactivation : on garde l'heure entière la plus proche de l'appareil.
+    var offset = Math.round(deviceOffset());
+    saveTimeZone(zoneFromOffset(Math.max(TZ_MIN, Math.min(TZ_MAX, offset))));
+  }
+
   function focusClubButton(clubId) {
     var buttons = toArray(els.clubResults.querySelectorAll("[data-club-id]"));
     for (var i = 0; i < buttons.length; i++) {
@@ -1549,7 +1615,10 @@
     els.nameSave = document.getElementById("settings-name-save");
     els.nameError = document.getElementById("settings-name-error");
     els.nameStatus = document.getElementById("settings-name-status");
-    els.timezone = document.getElementById("settings-timezone");
+    els.tzMinus = document.getElementById("settings-tz-minus");
+    els.tzPlus = document.getElementById("settings-tz-plus");
+    els.tzValue = document.getElementById("settings-tz-value");
+    els.tzDevice = document.getElementById("settings-tz-device");
     speedRadios = toArray(document.querySelectorAll('input[name="settings-ticker-speed"]'));
     langRadios = toArray(document.querySelectorAll('input[name="settings-lang"]'));
   }
@@ -1594,16 +1663,9 @@
     if (els.nameForm) els.nameForm.addEventListener("submit", onNameSubmit);
 
     // Fuseau horaire
-    if (els.timezone) {
-      els.timezone.addEventListener("change", function () {
-        var value = els.timezone.value;
-        try {
-          window.Pitchside.setSettings({ timeZone: value });
-        } catch (err) {
-          announce(t("settings.error"));
-        }
-      });
-    }
+    if (els.tzMinus) els.tzMinus.addEventListener("click", function () { stepTimeZone(-1); });
+    if (els.tzPlus) els.tzPlus.addEventListener("click", function () { stepTimeZone(1); });
+    if (els.tzDevice) els.tzDevice.addEventListener("click", onTimeZoneDevice);
   }
 
   /* ----------------------------------------------------------------------

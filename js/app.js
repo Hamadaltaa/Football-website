@@ -172,11 +172,6 @@ const I18N = {
     "news.error": "Impossible de charger les actualités.",
     "timezone.gmt": "GMT",
     "timezone.device": "Heure de l'appareil",
-    "timezone.city.casablanca": "Casablanca",
-    "timezone.city.london": "Londres",
-    "timezone.city.paris": "Paris",
-    "timezone.city.riyadh": "Riyad",
-    "timezone.city.toronto": "Toronto",
     "timezone.ariaLabel": "Fuseau horaire : {value}",
   },
   en: {
@@ -295,11 +290,6 @@ const I18N = {
     "news.error": "Could not load the news.",
     "timezone.gmt": "GMT",
     "timezone.device": "Device time",
-    "timezone.city.casablanca": "Casablanca",
-    "timezone.city.london": "London",
-    "timezone.city.paris": "Paris",
-    "timezone.city.riyadh": "Riyadh",
-    "timezone.city.toronto": "Toronto",
     "timezone.ariaLabel": "Time zone: {value}",
   },
   ar: {
@@ -420,11 +410,6 @@ const I18N = {
     "news.error": "تعذّر تحميل الأخبار.",
     "timezone.gmt": "GMT",
     "timezone.device": "وقت الجهاز",
-    "timezone.city.casablanca": "الدار البيضاء",
-    "timezone.city.london": "لندن",
-    "timezone.city.paris": "باريس",
-    "timezone.city.riyadh": "الرياض",
-    "timezone.city.toronto": "تورونتو",
     "timezone.ariaLabel": "المنطقة الزمنية : {value}",
   },
 };
@@ -617,11 +602,10 @@ function sanitizeSettingsPatch(input) {
     clean.tickerSpeed = input.tickerSpeed;
   }
   // timeZone : valeurs exactes autorisées, sinon la clé est ignorée.
-  const ALLOWED_TIMEZONES = [
-    "UTC", "device", "Africa/Casablanca", "Europe/London",
-    "Europe/Paris", "Asia/Riyadh", "America/Toronto",
-  ];
-  if (typeof input.timeZone === "string" && ALLOWED_TIMEZONES.includes(input.timeZone)) {
+  // "Etc/GMT-3" désigne GMT+3 (signe inversé par la norme IANA).
+  if (typeof input.timeZone === "string"
+      && (input.timeZone === "UTC" || input.timeZone === "device"
+        || /^Etc\/GMT(-([1-9]|1[0-4])|\+([1-9]|1[0-2]))$/.test(input.timeZone))) {
     clean.timeZone = input.timeZone;
   }
   return clean;
@@ -2734,27 +2718,13 @@ function buildIcsContent(match) {
   return `${lines.join("\r\n")}\r\n`;
 }
 
-/** [Timezone] Libellé traduit du fuseau courant pour l'affichage.
- *  "UTC" → "GMT", "device" → "Heure de l'appareil", ville → nom traduit. */
+/** [Timezone] Libellé du fuseau courant : « GMT », « GMT+3 », « GMT−5 » ou
+ *  « Heure de l'appareil ». */
 function timezoneLabel(tz) {
-  switch (tz) {
-    case "UTC":
-      return t("timezone.gmt");
-    case "device":
-      return t("timezone.device");
-    case "Africa/Casablanca":
-      return t("timezone.city.casablanca");
-    case "Europe/London":
-      return t("timezone.city.london");
-    case "Europe/Paris":
-      return t("timezone.city.paris");
-    case "Asia/Riyadh":
-      return t("timezone.city.riyadh");
-    case "America/Toronto":
-      return t("timezone.city.toronto");
-    default:
-      return t("timezone.gmt");
-  }
+  if (tz === "device") return t("timezone.device");
+  const offset = /^Etc\/GMT([+-])(\d+)$/.exec(tz);
+  if (!offset) return t("timezone.gmt");
+  return `GMT${offset[1] === "-" ? "+" : "\u2212"}${offset[2]}`;
 }
 
 /** [Timezone] Rend (idempotent) un lien vers #parametres affichant le fuseau

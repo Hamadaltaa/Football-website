@@ -35,15 +35,8 @@
   const SETTINGS_KEY = "pitchside.settings";
   const LOCALES = { fr: "fr-FR", en: "en-GB", ar: "ar-EG-u-nu-latn" };
   const VALID_LANGS = new Set(["fr", "en", "ar"]);
-  const ALLOWED_TIMEZONES = new Set([
-    "UTC",
-    "device",
-    "Africa/Casablanca",
-    "Europe/London",
-    "Europe/Paris",
-    "Asia/Riyadh",
-    "America/Toronto",
-  ]);
+  /** Décalages fixes admis : "Etc/GMT-3" désigne GMT+3 (signe inversé IANA). */
+  const GMT_OFFSET_ZONE = /^Etc\/GMT(-([1-9]|1[0-4])|\+([1-9]|1[0-2]))$/;
 
   /** Plafond natif setTimeout (~24,85 jours) : au-delà, on rearme en tranches. */
   const MAX_TIMEOUT_MS = 2147483000;
@@ -359,7 +352,7 @@
   }
 
   /** Fuseau horaire utilisateur : lit localStorage[SETTINGS_KEY].timeZone.
-   *  Valeurs autorisées : ALLOWED_TIMEZONES. "device" = fuseau du navigateur.
+   *  Valeurs autorisées : "UTC", "device", "Etc/GMT±N". "device" = fuseau du navigateur.
    *  JSON invalide, clé absente, stockage indisponible, valeur invalide → "UTC". */
   function readTimeZoneSetting() {
     try {
@@ -369,7 +362,7 @@
       if (!parsed || typeof parsed !== "object") return "UTC";
       const tz = parsed.timeZone;
       if (typeof tz !== "string") return "UTC";
-      return ALLOWED_TIMEZONES.has(tz) ? tz : "UTC";
+      return tz === "device" || GMT_OFFSET_ZONE.test(tz) ? tz : "UTC";
     } catch {
       return "UTC";
     }
@@ -427,42 +420,17 @@
     }
   }
 
-  /** Libellés de fuseau par langue (affichés une seule fois dans #matches-card). */
-  const TZ_LABELS = {
-    fr: {
-      UTC: "GMT",
-      device: "heure de l'appareil",
-      "Africa/Casablanca": "Casablanca",
-      "Europe/London": "Londres",
-      "Europe/Paris": "Paris",
-      "Asia/Riyadh": "Riyad",
-      "America/Toronto": "Toronto",
-    },
-    en: {
-      UTC: "GMT",
-      device: "device time",
-      "Africa/Casablanca": "Casablanca",
-      "Europe/London": "London",
-      "Europe/Paris": "Paris",
-      "Asia/Riyadh": "Riyadh",
-      "America/Toronto": "Toronto",
-    },
-    ar: {
-      UTC: "توقيت غرينتش",
-      device: "وقت الجهاز",
-      "Africa/Casablanca": "الدار البيضاء",
-      "Europe/London": "لندن",
-      "Europe/Paris": "باريس",
-      "Asia/Riyadh": "الرياض",
-      "America/Toronto": "تورونتو",
-    },
-  };
+  /** Libellé « heure de l'appareil » par langue. */
+  const TZ_DEVICE_LABELS = { fr: "heure de l'appareil", en: "device time", ar: "وقت الجهاز" };
 
-  /** Renvoie le libellé du fuseau courant dans la langue courante.
-   *  Repli : anglais, puis "GMT". */
+  /** Libellé du fuseau courant : « GMT », « GMT+3 », « GMT−5 » ou heure de l'appareil. */
   function tzLabel() {
-    const byLang = TZ_LABELS[state.lang] ?? TZ_LABELS.en;
-    return byLang[state.timeZone] ?? byLang.UTC ?? TZ_LABELS.en.UTC;
+    if (state.timeZone === "device") {
+      return TZ_DEVICE_LABELS[state.lang] ?? TZ_DEVICE_LABELS.en;
+    }
+    const offset = /^Etc\/GMT([+-])(\d+)$/.exec(state.timeZone);
+    if (!offset) return "GMT";
+    return `GMT${offset[1] === "-" ? "+" : "\u2212"}${offset[2]}`;
   }
 
   /** Un match « a un score » si les deux scores sont numériques non null. */
