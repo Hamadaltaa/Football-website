@@ -87,9 +87,13 @@
       "team.coach": "Entraîneur",
       "team.website": "Site officiel",
       "status.scheduled": "À venir",
+      "status.liveShort": "En direct",
       "status.live": "En direct",
-      "status.ht": "Mi-temps",
+      "status.liveMinute": "En direct {m}'",
+      "status.ht": "MT",
+      "status.ht.full": "Mi-temps",
       "status.ft": "Terminé",
+      "status.ft.full": "Terminé",
       "status.postponed": "Reporté",
       "status.cancelled": "Annulé",
       "status.abandoned": "Abandonné",
@@ -145,9 +149,13 @@
       "team.coach": "Coach",
       "team.website": "Official website",
       "status.scheduled": "Upcoming",
+      "status.liveShort": "LIVE",
       "status.live": "Live",
-      "status.ht": "Half-time",
-      "status.ft": "Finished",
+      "status.liveMinute": "Live {m}'",
+      "status.ht": "HT",
+      "status.ht.full": "Half-time",
+      "status.ft": "FT",
+      "status.ft.full": "Full time",
       "status.postponed": "Postponed",
       "status.cancelled": "Cancelled",
       "status.abandoned": "Abandoned",
@@ -203,9 +211,13 @@
       "team.coach": "المدرب",
       "team.website": "الموقع الرسمي",
       "status.scheduled": "قادمة",
-      "status.live": "مباشر",
+      "status.liveShort": "مباشر",
+      "status.live": "المباراة جارية الآن",
+      "status.liveMinute": "الدقيقة {m}",
       "status.ht": "استراحة",
+      "status.ht.full": "استراحة بين الشوطين",
       "status.ft": "انتهت",
+      "status.ft.full": "انتهت المباراة",
       "status.postponed": "مؤجلة",
       "status.cancelled": "ملغاة",
       "status.abandoned": "متروكة",
@@ -271,6 +283,20 @@
     suspended: "status.suspended",
     interrupted: "status.interrupted",
   };
+
+  /** Nom de club résolu via PitchsideClubs.name (mirror de match.js).
+   *  Reçoit l'id (peut être null) et le nom reçu du backend.
+   *  Renvoie le nom résolu (arabe si lang==="ar", sinon français) ou le fallback. */
+  function clubDisplayName(teamId, receivedName) {
+    return window.PitchsideClubs?.name(teamId, receivedName, state.lang) ?? receivedName;
+  }
+
+  /** Vérifie si un texte contient des caractères arabes.
+   *  Utilisé pour décider d'isoler en LTR (bdi dir="ltr") UNIQUEMENT en arabe
+   *  et SI le texte ne contient PAS de caractères arabes. */
+  function hasArabicChars(text) {
+    return /[\u0600-\u06FF]/.test(String(text ?? ""));
+  }
 
   const $ = (sel) => document.querySelector(sel);
 
@@ -640,14 +666,20 @@
     if (!teamCard) return;
     teamCard.textContent = "";
 
+    const teamId = safePositiveId(team.id);
+    const resolvedName = clubDisplayName(teamId, team.name ?? "");
+
     const head = el("div", "standings-card__head");
     head.style.overflowWrap = "anywhere"; // noms longs : retour à la ligne
     head.appendChild(renderLogo(team.logo ?? null, team.name ?? "", "lg"));
     const nameBox = document.createElement("div");
     nameBox.style.minWidth = "0";
-    nameBox.appendChild(el("h2", "standings-card__title", textOrDash(team.name)));
+    nameBox.appendChild(el("h2", "standings-card__title", textOrDash(resolvedName)));
     head.appendChild(nameBox);
     teamCard.appendChild(head);
+
+    // Titre de page dynamique : nom résolu (suit les changements de langue)
+    document.title = `${textOrDash(resolvedName)} — Pitchside`;
 
     const list = el("ul");
     list.setAttribute("role", "list");
@@ -783,21 +815,23 @@
 
   /** Cellule club : logo + nom. Lien .team-link vers team.html UNIQUEMENT si
    *  allowTeamLink et id entier sûr > 0 ; sinon simple texte non cliquable.
-   *  (Même convention que js/match.js.) */
+   *  Le nom AFFICHÉ est résolu via PitchsideClubs.name (suit les changements de langue).
+   *  renderLogo reçoit le nom BRUT (initiales + couleur inchangées). */
   function buildTeamCell(match, side, allowTeamLink) {
     const isHome = side === "home";
-    const name = isHome ? match.home_team : match.away_team;
+    const rawName = isHome ? match.home_team : match.away_team;
     const logo = isHome ? match.home_logo : match.away_logo;
     const teamId = safePositiveId(isHome ? match.home_team_id : match.away_team_id);
+    const displayName = clubDisplayName(teamId, rawName ?? "");
 
     const cell = el("div", `match-row__team match-row__team--${side}`);
     const inner = document.createDocumentFragment();
     if (isHome) {
-      inner.appendChild(renderLogo(logo ?? null, name ?? "", "sm"));
-      inner.appendChild(el("span", "match-row__team-name", textOrDash(name)));
+      inner.appendChild(renderLogo(logo ?? null, rawName ?? "", "sm"));
+      inner.appendChild(el("span", "match-row__team-name", textOrDash(displayName)));
     } else {
-      inner.appendChild(el("span", "match-row__team-name", textOrDash(name)));
-      inner.appendChild(renderLogo(logo ?? null, name ?? "", "sm"));
+      inner.appendChild(el("span", "match-row__team-name", textOrDash(displayName)));
+      inner.appendChild(renderLogo(logo ?? null, rawName ?? "", "sm"));
     }
 
     if (allowTeamLink && teamId !== null) {
@@ -927,16 +961,76 @@
       }
     }
 
-    if (internalStatus === "live" || internalStatus === "ht") {
-      const badge = el("span", "badge-live", matchStatusLabel(match, internalStatus));
+    // --- Nouveau rendu statuts (identique à match.js) ---
+    // live/ht/ft : clés dédiées, title + visually-hidden + aria-hidden visible.
+    // Autres statuts : mécanisme existant (status_label → t() → brut) CONSERVÉ.
+    // team.js n'a AUCUNE ligne de type confrontations (pas d'option info:"date") :
+    // la condition « ne rien afficher pour ft en confrontations » de match.js NE S'APPLIQUE PAS.
+    // Tous les statuts live/ht/ft sont rendus.
+    if (internalStatus === "live" || internalStatus === "ht" || internalStatus === "ft") {
+      let visibleNode;
+      let fullText;
+      let className = "";
+      let style = "";
+
       if (internalStatus === "live") {
         const elapsed = toNumber(match.elapsed);
         if (elapsed !== null) {
-          badge.appendChild(ltrBdi(` ${elapsed}'`));
+          // Avec minute : visible = "67'" dans isolat LTR ; lu = status.liveMinute
+          visibleNode = ltrBdi(`${elapsed}'`);
+          fullText = t("status.liveMinute", { m: elapsed });
+        } else {
+          // Sans minute : visible = status.liveShort (isolat LTR si AR sans arabes) ; lu = status.live
+          const shortText = t("status.liveShort");
+          if (state.lang === "ar" && !hasArabicChars(shortText)) {
+            visibleNode = ltrBdi(shortText);
+          } else {
+            visibleNode = document.createTextNode(shortText);
+          }
+          fullText = t("status.live");
+          // Sans minute : le badge « En direct » (FR) dépasse 60 px à ≤760 px.
+          // Style inline minimal pour permettre le retour à la ligne (FR) sans
+          // affecter EN/AR (tiennent sur une ligne).
+          style = "max-width:100%;white-space:normal";
         }
+        className = "badge-live";
+      } else if (internalStatus === "ht") {
+        // visible = status.ht (isolat LTR si AR sans arabes) ; lu = status.ht.full
+        const htText = t("status.ht");
+        if (state.lang === "ar" && !hasArabicChars(htText)) {
+          visibleNode = ltrBdi(htText);
+        } else {
+          visibleNode = document.createTextNode(htText);
+        }
+        fullText = t("status.ht.full");
+      } else { // "ft"
+        // visible = status.ft (isolat LTR si AR sans arabes) ; lu = status.ft.full
+        const ftText = t("status.ft");
+        if (state.lang === "ar" && !hasArabicChars(ftText)) {
+          visibleNode = ltrBdi(ftText);
+        } else {
+          visibleNode = document.createTextNode(ftText);
+        }
+        fullText = t("status.ft.full");
       }
-      statusCell.appendChild(badge);
+
+      // Enveloppe : title = fullText, enfant visible (aria-hidden), enfant visually-hidden = fullText
+      const wrap = el("span", className);
+      wrap.setAttribute("title", fullText);
+      if (style) wrap.style.cssText = style;
+
+      const visibleSpan = el("span");
+      visibleSpan.setAttribute("aria-hidden", "true");
+      visibleSpan.appendChild(visibleNode);
+      wrap.appendChild(visibleSpan);
+
+      const hiddenSpan = el("span", "visually-hidden", fullText);
+      wrap.appendChild(hiddenSpan);
+
+      statusCell.appendChild(wrap);
     } else {
+      // Autres statuts (scheduled, postponed, cancelled, abandoned, suspended, interrupted, inconnu)
+      // Mécanisme actuel CONSERVÉ : status_label backend → t(clé) → statut brut
       statusCell.appendChild(el("span", null, matchStatusLabel(match, internalStatus)));
     }
 
@@ -947,11 +1041,16 @@
     if (isCalendarEligible) {
       const btn = el("button", "cal-btn", "📅");
       btn.type = "button";
+      // Noms résolus pour l'aria-label (suit les changements de langue)
+      const homeId = safePositiveId(match.home_team_id);
+      const awayId = safePositiveId(match.away_team_id);
+      const homeResolved = clubDisplayName(homeId, match.home_team);
+      const awayResolved = clubDisplayName(awayId, match.away_team);
       btn.setAttribute(
         "aria-label",
         t("team.addCalendar", {
-          home: textOrDash(match.home_team),
-          away: textOrDash(match.away_team),
+          home: textOrDash(homeResolved),
+          away: textOrDash(awayResolved),
         }),
       );
       btn.dataset.matchId = String(match.id ?? "");
