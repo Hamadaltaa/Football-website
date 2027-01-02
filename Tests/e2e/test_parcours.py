@@ -113,58 +113,69 @@ LEAGUE_NAMES = {
     "FL1": {"fr": "Ligue 1", "ar": "الدوري الفرنسي"},
 }
 
+# Identifiants fictifs volontairement ABSENTS de js/club-names.js (801-824,
+# 65/66 exceptés) : les noms reçus doivent rester inchangés en repli.
+# Les clubs 65 (Manchester City) et 66 (Manchester United) sont de vrais
+# identifiants présents dans js/club-names.js, utilisés pour tester la
+# résolution des noms d'usage.
 CLUBS = [
-    (101, "Arsenal", "England"),
-    (102, "Chelsea", "England"),
-    (103, "Liverpool", "England"),
-    (104, "Manchester City", "England"),
-    (105, "Manchester United", "England"),
-    (106, "Tottenham Hotspur", "England"),
-    (107, "Newcastle United", "England"),
-    (108, "Brighton & Hove Albion", "England"),
-    (109, "West Ham United", "England"),
-    (110, "Wolverhampton Wanderers", "England"),
-    (111, "Nottingham Forest", "England"),
-    (112, "Crystal Palace", "England"),
-    (113, "Aston Villa", "England"),
-    (114, "Everton", "England"),
-    (115, "Fulham", "England"),
-    (116, "Brentford", "England"),
-    (117, "Paris Saint-Germain", "France"),
-    (118, "Olympique de Marseille", "France"),
-    (119, "Olympique Lyonnais", "France"),
-    (120, "AS Monaco", "France"),
-    (121, "LOSC Lille", "France"),
-    (122, "Stade Rennais", "France"),
-    (123, "RC Lens", "France"),
-    (124, "OGC Nice", "France"),
+    (801, "Arsenal", "England"),
+    (802, "Chelsea", "England"),
+    (803, "Liverpool", "England"),
+    (804, "Manchester City", "England"),
+    (805, "Manchester United", "England"),
+    (806, "Tottenham Hotspur", "England"),
+    (807, "Newcastle United", "England"),
+    (808, "Brighton & Hove Albion", "England"),
+    (809, "West Ham United", "England"),
+    (810, "Wolverhampton Wanderers", "England"),
+    (811, "Nottingham Forest", "England"),
+    (812, "Crystal Palace", "England"),
+    (813, "Aston Villa", "England"),
+    (814, "Everton", "England"),
+    (815, "Fulham", "England"),
+    (816, "Brentford", "England"),
+    (817, "Paris Saint-Germain", "France"),
+    (818, "Olympique de Marseille", "France"),
+    (819, "Olympique Lyonnais", "France"),
+    (820, "AS Monaco", "France"),
+    (821, "LOSC Lille", "France"),
+    (822, "Stade Rennais", "France"),
+    (823, "RC Lens", "France"),
+    (824, "OGC Nice", "France"),
+    (65, "Manchester City", "England"),
+    (66, "Manchester United", "England"),
 ]
 CLUB_BY_ID = {cid: (name, country) for cid, name, country in CLUBS}
 
 # (id, heure, statut, domicile_id, extérieur_id, score_dom, score_ext, code, minute)
 TODAY_MATCHES = [
-    (9001, "13:30", "FINISHED", 101, 102, 2, 1, "PL", None),
-    (9002, "16:00", "FINISHED", 103, 104, 3, 1, "PL", None),
-    (9003, "18:00", "IN_PLAY", 105, 106, 0, 0, "PL", 67),
-    (9004, "20:00", "SCHEDULED", 107, 108, None, None, "PL", None),
-    (9005, "15:00", "FINISHED", 109, 110, 1, 2, "PL", None),
-    (9006, "17:30", "SCHEDULED", 111, 112, None, None, "PL", None),
-    (9007, "14:00", "FINISHED", 113, 114, 4, 0, "PL", None),
-    (9008, "19:00", "IN_PLAY", 115, 116, 0, 1, "PL", 23),
-    (9009, "21:00", "FINISHED", 117, 118, 3, 0, "FL1", None),
-    (9010, "20:45", "SCHEDULED", 119, 120, None, None, "FL1", None),
-    (9011, "17:00", "FINISHED", 121, 122, 2, 2, "FL1", None),
-    (9012, "18:30", "IN_PLAY", 123, 124, 1, 0, "FL1", 55),
+    (9001, "13:30", "FINISHED", 801, 802, 2, 1, "PL", None),
+    (9002, "16:00", "FINISHED", 803, 804, 3, 1, "PL", None),
+    (9003, "18:00", "IN_PLAY", 805, 806, 0, 0, "PL", 67),
+    (9004, "20:00", "SCHEDULED", 807, 808, None, None, "PL", None),
+    (9005, "15:00", "FINISHED", 809, 810, 1, 2, "PL", None),
+    (9006, "17:30", "SCHEDULED", 811, 812, None, None, "PL", None),
+    (9007, "14:00", "FINISHED", 813, 814, 4, 0, "PL", None),
+    (9008, "19:00", "IN_PLAY", 815, 816, 0, 1, "PL", 23),
+    # Vrais identifiants football-data.org : Manchester United (66) contre
+    # Manchester City (65), résolus par js/club-names.js. Placé dans le bloc
+    # PL pour conserver l'ordre d'affichage groupé par compétition.
+    (9013, "22:00", "SCHEDULED", 66, 65, None, None, "PL", None),
+    (9009, "21:00", "FINISHED", 817, 818, 3, 0, "FL1", None),
+    (9010, "20:45", "SCHEDULED", 819, 820, None, None, "FL1", None),
+    (9011, "17:00", "FINISHED", 821, 822, 2, 2, "FL1", None),
+    (9012, "18:30", "IN_PLAY", 823, 824, 1, 0, "FL1", 55),
 ]
 YESTERDAY_MATCHES = [
-    (9101, "18:00", "FINISHED", 101, 103, 1, 0, "PL", None),
-    (9102, "20:00", "FINISHED", 102, 104, 2, 2, "PL", None),
-    (9103, "21:00", "FINISHED", 117, 119, 4, 1, "FL1", None),
+    (9101, "18:00", "FINISHED", 801, 803, 1, 0, "PL", None),
+    (9102, "20:00", "FINISHED", 802, 804, 2, 2, "PL", None),
+    (9103, "21:00", "FINISHED", 817, 819, 4, 1, "FL1", None),
 ]
 TOMORROW_MATCHES = [
-    (9201, "18:00", "SCHEDULED", 114, 115, None, None, "PL", None),
-    (9202, "20:00", "SCHEDULED", 116, 113, None, None, "PL", None),
-    (9203, "21:00", "SCHEDULED", 124, 118, None, None, "FL1", None),
+    (9201, "18:00", "SCHEDULED", 814, 815, None, None, "PL", None),
+    (9202, "20:00", "SCHEDULED", 816, 813, None, None, "PL", None),
+    (9203, "21:00", "SCHEDULED", 824, 818, None, None, "FL1", None),
 ]
 
 STANDINGS_CODES = ("PL", "FL1", "PD", "BL1", "SA", "DED")
@@ -265,7 +276,7 @@ class Dataset:
             )
         return rows
 
-    def _h2h_match(self, mid, days_ago, status, hs, as_, home_id=101, away_id=102):
+    def _h2h_match(self, mid, days_ago, status, hs, as_, home_id=801, away_id=802):
         day = self.today - timedelta(days=days_ago)
         dt = datetime.combine(day, dtime(18, 0), tzinfo=TZ)
         return {
@@ -290,7 +301,7 @@ class Dataset:
             self._h2h_match(8001, 20, "FINISHED", 3, 0),          # plus gros écart
             self._h2h_match(8002, 10, "FINISHED", 1, 1),          # le plus récent
             self._h2h_match(8003, 30, "FINISHED", 2, 2),
-            self._h2h_match(8004, 40, "FINISHED", 0, 2, home_id=102, away_id=101),
+            self._h2h_match(8004, 40, "FINISHED", 0, 2, home_id=802, away_id=801),
             self._h2h_match(8005, -3, "SCHEDULED", None, None),   # à venir : filtré
             self._h2h_match(9001, 1, "FINISHED", 2, 1),           # match courant : exclu
             self._h2h_match(8001, 20, "FINISHED", 3, 0),          # doublon : exclu
@@ -298,16 +309,16 @@ class Dataset:
         ]
 
     def _make_results(self):
-        """4 résultats terminés du club 101, datés relativement à today().
+        """4 résultats terminés du club 801, datés relativement à today().
 
         2 à domicile (8101, 8103) et 2 à l'extérieur (8102, 8104), scores
         distincts pour vérifier l'anti-spoiler sans ambiguïté.
         """
         specs = [
-            (8101, 2, "18:30", 101, 103, 3, 1),
-            (8102, 5, "20:00", 102, 101, 0, 2),
-            (8103, 9, "15:00", 101, 104, 1, 0),
-            (8104, 14, "17:00", 105, 101, 2, 2),
+            (8101, 2, "18:30", 801, 803, 3, 1),
+            (8102, 5, "20:00", 802, 801, 0, 2),
+            (8103, 9, "15:00", 801, 804, 1, 0),
+            (8104, 14, "17:00", 805, 801, 2, 2),
         ]
         rows = []
         for mid, days_ago, hm, home_id, away_id, hs, as_ in specs:
@@ -393,7 +404,7 @@ class Dataset:
         if team_id not in CLUB_BY_ID:
             return None
         name, _country = CLUB_BY_ID[team_id]
-        opponent_id = 102 if team_id != 102 else 101
+        opponent_id = 802 if team_id != 802 else 801
         opponent = CLUB_BY_ID[opponent_id][0]
         rows = []
         for index, offset in enumerate((3, 10)):
@@ -422,12 +433,12 @@ class Dataset:
     def team_results(self, team_id, lang):
         """Derniers résultats localisés : None si équipe inconnue (→ 404).
 
-        Seul le club 101 a des résultats simulés ; les autres clubs valides
+        Seul le club 801 a des résultats simulés ; les autres clubs valides
         renvoient un tableau vide (aucun appel non simulé).
         """
         if team_id not in CLUB_BY_ID:
             return None
-        if team_id != 101:
+        if team_id != 801:
             return []
         rows = sorted(self.results_rows, key=lambda row: row["timestamp"], reverse=True)
         return [self.localize_row(row, lang) for row in rows]
@@ -1010,9 +1021,9 @@ def test_club_click_navigates_to_team_page(open_page, api, lang, width):
     team_link = page.locator(
         '#fixtures .match-row[data-match-id="9001"] .team-link'
     ).first
-    assert team_link.get_attribute("href") == f"team.html?id=101&lang={lang}"
+    assert team_link.get_attribute("href") == f"team.html?id=801&lang={lang}"
     team_link.click()
-    page.wait_for_url(re.compile(r"/team\.html\?id=101&lang=" + lang + r"$"))
+    page.wait_for_url(re.compile(r"/team\.html\?id=801&lang=" + lang + r"$"))
     page.wait_for_selector("#team-card .standings-card__title")
 
     assert page.locator("#team-card .standings-card__title").inner_text().strip() == "Arsenal"
@@ -1038,11 +1049,11 @@ def test_club_click_navigates_to_team_page(open_page, api, lang, width):
         f"match.html?id={mid}&lang={lang}" for mid in (8101, 8102, 8103, 8104)
     ]
 
-    assert api.count("/api/teams/101") == 1
-    matches_calls = api.requests_for("/api/teams/101/matches")
+    assert api.count("/api/teams/801") == 1
+    matches_calls = api.requests_for("/api/teams/801/matches")
     assert len(matches_calls) == 1
     assert matches_calls[0]["query"].get("lang") == [lang]
-    results_calls = api.requests_for("/api/teams/101/results")
+    results_calls = api.requests_for("/api/teams/801/results")
     assert len(results_calls) == 1
     assert results_calls[0]["query"].get("lang") == [lang]
 
@@ -1070,9 +1081,9 @@ def test_team_results_spoiler_hides_and_reveals_scores(open_page, api, lang, wid
     page.keyboard.press("Escape")
     wait_settings_closed(page)
 
-    # Navigation vers la fiche du club 101 depuis un lien d'équipe.
+    # Navigation vers la fiche du club 801 depuis un lien d'équipe.
     page.locator('#fixtures .match-row[data-match-id="9001"] .team-link').first.click()
-    page.wait_for_url(re.compile(r"/team\.html\?id=101&lang=" + lang + r"$"))
+    page.wait_for_url(re.compile(r"/team\.html\?id=801&lang=" + lang + r"$"))
     page.wait_for_selector("#team-card .standings-card__title")
     page.wait_for_function(
         "() => document.querySelectorAll('#results-card .match-row').length === 4"
@@ -1130,7 +1141,7 @@ def test_team_results_spoiler_hides_and_reveals_scores(open_page, api, lang, wid
 
     # Révélation au clavier (focus + Entrée) : les 4 scores apparaissent,
     # sans nouvel appel réseau.
-    results_calls_before = api.count("/api/teams/101/results")
+    results_calls_before = api.count("/api/teams/801/results")
     assert results_calls_before == 1
     toggle.focus()
     page.keyboard.press("Enter")
@@ -1149,7 +1160,7 @@ def test_team_results_spoiler_hides_and_reveals_scores(open_page, api, lang, wid
     for score, text in zip(scores, revealed_texts):
         assert score in text, f"Score {score!r} absent après révélation : {text!r}"
     assert page.locator('#results-card [data-action="toggle-spoiler"]').count() == 1
-    assert api.count("/api/teams/101/results") == results_calls_before
+    assert api.count("/api/teams/801/results") == results_calls_before
 
     assert_page_ok(page, logs, api, lang, width)
 
@@ -1163,7 +1174,7 @@ def test_team_results_spoiler_hides_and_reveals_scores(open_page, api, lang, wid
 def test_team_results_502_keeps_club_and_matches(open_page, api, lang, width):
     api.results_status = 502
     page, logs = open_page(
-        api, lang, width, f"/team.html?id=101&lang={lang}"
+        api, lang, width, f"/team.html?id=801&lang={lang}"
     )
     page.wait_for_selector("#team-card .standings-card__title")
     t = TEXT[lang]
@@ -1189,7 +1200,7 @@ def test_team_results_502_keeps_club_and_matches(open_page, api, lang, width):
     assert page.locator("#results-card .match-row").count() == 0
     assert page.evaluate("() => document.getElementById('results-section').hidden === false")
 
-    results_calls = api.requests_for("/api/teams/101/results")
+    results_calls = api.requests_for("/api/teams/801/results")
     assert len(results_calls) == 1
     assert results_calls[0]["query"].get("lang") == [lang]
 
@@ -2050,3 +2061,67 @@ def test_bug_ticker_clone_links_should_not_be_tabbable(open_page, api):
         "ticker (aria-hidden=true) restent tabulables ; seuls les <button> "
         f"reçoivent tabindex=-1. Exemples : {offenders[:3]}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Noms d'usage réels (65/66) : ticker AR complet, lignes FR
+# ---------------------------------------------------------------------------
+
+def test_club_names_manchester_in_arabic_ticker_and_french_rows(open_page, api):
+    """Avec les identifiants réels 66 et 65 (Manchester United / City) :
+    - en arabe, la barre défilante affiche les deux noms complets traduits
+      par js/club-names.js et ils sont différents ;
+    - en français, les lignes de la liste affichent les noms complets.
+    """
+    ar_page, ar_logs = open_page(api, "ar", 1280, "/index.html")
+    ar_page.wait_for_selector("#fixtures .match-row")
+    wait_ribbon_visible(ar_page)
+    ar_pill = ar_page.locator(
+        '#scores-ribbon-list .score-pill:not(.score-pill--clone)'
+        ' .score-pill__btn[data-match-id="9013"]'
+    )
+    ar_pill.wait_for()
+    ar_names = ar_pill.locator(".score-pill__team").all_inner_texts()
+    ar_names = [name.strip() for name in ar_names]
+    assert ar_names == ["مانشستر يونايتد", "مانشستر سيتي"], ar_names
+    assert ar_names[0] != ar_names[1]
+    ar_label = ar_pill.get_attribute("aria-label") or ""
+    assert "مانشستر يونايتد" in ar_label and "مانشستر سيتي" in ar_label
+    assert_page_ok(ar_page, ar_logs, api, "ar", 1280)
+
+    fr_page, fr_logs = open_page(api, "fr", 1280, "/index.html")
+    fr_row = fr_page.locator('#fixtures .match-row[data-match-id="9013"]')
+    fr_row.wait_for()
+    fr_names = [
+        name.strip()
+        for name in fr_row.locator(".match-row__team-name").all_inner_texts()
+    ]
+    assert fr_names == ["Manchester United", "Manchester City"], fr_names
+    assert_page_ok(fr_page, fr_logs, api, "fr", 1280)
+
+
+# ---------------------------------------------------------------------------
+# Barre défilante : l'heure d'un match programmé n'apparaît qu'une fois
+# ---------------------------------------------------------------------------
+
+def test_scheduled_match_time_appears_once_in_ticker(open_page, api):
+    page, logs = open_page(api, "fr", 1280, "/index.html")
+    page.wait_for_selector("#fixtures .match-row")
+    wait_ribbon_visible(page)
+
+    pill = page.locator(
+        '#scores-ribbon-list .score-pill:not(.score-pill--clone)'
+        ' .score-pill__btn[data-match-id="9004"]'
+    )
+    pill.wait_for()
+    info = pill.evaluate(
+        """el => ({
+            text: el.textContent || '',
+            aria: el.getAttribute('aria-label') || '',
+        })"""
+    )
+    assert info["text"].count("20:00") == 1, info
+    assert info["aria"].count("20:00") == 1, info
+    assert "20:00" in info["text"]
+
+    assert_page_ok(page, logs, api, "fr", 1280)

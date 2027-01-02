@@ -67,8 +67,13 @@ const I18N = {
     "sections.allScores": "Tous les scores", "sections.tables": "Classements",
     "sections.fullTable": "Classement complet",
     "sections.latestNews": "Dernières actualités", "sections.allNews": "Toute l'actualité",
-    "status.liveShort": "LIVE", "status.live": "En direct", "status.ht": "Mi-temps",
-    "status.ft": "Terminé", "status.scheduled": "À venir", "status.postponed": "Reporté",
+    // [Statuts] Abréviations identiques en FR/EN/AR (FT, HT, LIVE) : le
+    // libellé complet traduit vit dans status.*.full / status.live, exposé en
+    // title + texte visually-hidden ; le libellé abrégé visible n'est jamais
+    // remplacé. status.scheduled reste le libellé complet « programmé ».
+    "status.liveShort": "LIVE", "status.live": "En direct", "status.ht": "HT",
+    "status.ht.full": "Mi-temps", "status.ft": "FT", "status.ft.full": "Terminé",
+    "status.scheduled": "À venir", "status.postponed": "Reporté",
     "status.cancelled": "Annulé", "status.abandoned": "Abandonné",
     "status.suspended": "Suspendu", "status.interrupted": "Interrompu",
     "score.pens": "t.a.b.",
@@ -102,9 +107,12 @@ const I18N = {
     "refresh.resume": "Reprendre l'actualisation",
     "ticker.pause": "Mettre en pause le défilement",
     "ticker.resume": "Reprendre le défilement",
+    // [Classement] En-têtes abrégés identiques en FR/EN/AR (P W D L GF GA GD
+    // Pts) ; Pos/Équipe restent traduits. Libellés complets traduits dans
+    // table.*.full (title + visually-hidden).
     "table.pos": "Pos", "table.team": "Équipe",
-    "table.pl": "J", "table.w": "G", "table.d": "N", "table.l": "P",
-    "table.gf": "BP", "table.ga": "BC", "table.gd": "Diff", "table.pts": "Pts",
+    "table.pl": "P", "table.w": "W", "table.d": "D", "table.l": "L",
+    "table.gf": "GF", "table.ga": "GA", "table.gd": "GD", "table.pts": "Pts",
     "table.pos.full": "Position", "table.team.full": "Équipe",
     "table.pl.full": "Matchs joués", "table.w.full": "Gagnés", "table.d.full": "Nuls",
     "table.l.full": "Perdus", "table.gf.full": "Buts pour",
@@ -179,8 +187,11 @@ const I18N = {
     "sections.allScores": "All scores", "sections.tables": "Tables",
     "sections.fullTable": "Full table",
     "sections.latestNews": "Latest News", "sections.allNews": "All news",
-    "status.liveShort": "LIVE", "status.live": "Live", "status.ht": "Half-time",
-    "status.ft": "Full time", "status.scheduled": "Scheduled",
+    // [Statuts] Abréviations identiques en FR/EN/AR (FT, HT, LIVE) ; libellés
+    // complets traduits dans status.*.full / status.live (voir bloc fr).
+    "status.liveShort": "LIVE", "status.live": "Live", "status.ht": "HT",
+    "status.ht.full": "Half-time", "status.ft": "FT", "status.ft.full": "Full time",
+    "status.scheduled": "Scheduled",
     "status.postponed": "Postponed", "status.cancelled": "Cancelled",
     "status.abandoned": "Abandoned", "status.suspended": "Suspended",
     "status.interrupted": "Interrupted",
@@ -291,8 +302,11 @@ const I18N = {
     "sections.allScores": "كل النتائج", "sections.tables": "الترتيب",
     "sections.fullTable": "الترتيب الكامل",
     "sections.latestNews": "آخر الأخبار", "sections.allNews": "كل الأخبار",
-    "status.liveShort": "مباشر", "status.live": "مباشر", "status.ht": "استراحة",
-    "status.ft": "انتهت", "status.scheduled": "قادمة", "status.postponed": "مؤجلة",
+    // [Statuts] Abréviations identiques en FR/EN/AR (FT, HT, LIVE) ; libellés
+    // complets traduits dans status.*.full / status.live (voir bloc fr).
+    "status.liveShort": "LIVE", "status.live": "مباشر", "status.ht": "HT",
+    "status.ht.full": "استراحة", "status.ft": "FT", "status.ft.full": "انتهت",
+    "status.scheduled": "قادمة", "status.postponed": "مؤجلة",
     "status.cancelled": "ملغاة", "status.abandoned": "متوقفة",
     "status.suspended": "معلقة", "status.interrupted": "متوقفة مؤقتاً",
     "score.pens": "ركلات الترجيح",
@@ -326,9 +340,12 @@ const I18N = {
     "refresh.resume": "استئناف التحديث التلقائي",
     "ticker.pause": "إيقاف التمرير مؤقتًا",
     "ticker.resume": "استئناف التمرير",
+    // [Classement] En-têtes abrégés identiques en FR/EN/AR (P W D L GF GA GD
+    // Pts, isolés en LTR) ; les en-têtes traduits (المركز/الفريق) restent
+    // traduits. Libellés complets dans table.*.full (title + visually-hidden).
     "table.pos": "المركز", "table.team": "الفريق",
-    "table.pl": "لعب", "table.w": "فاز", "table.d": "تعادل", "table.l": "خسر",
-    "table.gf": "له", "table.ga": "عليه", "table.gd": "الفارق", "table.pts": "النقاط",
+    "table.pl": "P", "table.w": "W", "table.d": "D", "table.l": "L",
+    "table.gf": "GF", "table.ga": "GA", "table.gd": "GD", "table.pts": "Pts",
     "table.pos.full": "المركز", "table.team.full": "الفريق",
     "table.pl.full": "المباريات الملعوبة", "table.w.full": "الفوز",
     "table.d.full": "التعادل", "table.l.full": "الخسارة",
@@ -639,6 +656,19 @@ function loc(field) {
   if (field == null) return "";
   if (typeof field === "string") return field;
   return field[state.lang] ?? field.en ?? Object.values(field)[0] ?? "";
+}
+
+/** [Noms d'usage] Nom d'usage d'un club pour tout AFFICHAGE et tout libellé
+ *  accessible : résolu via window.PitchsideClubs.name (js/club-names.js,
+ *  chargé AVANT app.js) avec l'identifiant d'équipe et la langue courante ;
+ *  repli sur le nom reçu brut (club inconnu, id absent, script absent).
+ *  Appelé au MOMENT DU RENDU pour suivre les changements de langue sans
+ *  refetch. Le nom reçu brut reste conservé dans les données adaptées
+ *  (initiales/couleur des logos, teamShort) et dans les favoris ENREGISTRÉS
+ *  (state.favorites, data-fav-name, synchro serveur). */
+function clubDisplayName(teamId, receivedName) {
+  return window.PitchsideClubs?.name(teamId, receivedName, state.lang)
+    ?? receivedName;
 }
 
 /** [Dates invalides] Vérifie la validité avant formatage. */
@@ -1709,11 +1739,16 @@ function matchIsFavorite(match) {
 function favButtonMarkup(kind, id, name) {
   const pressed = kind === "team" ? isFavTeam(id) : isFavCompetition(id);
   const label = t("favorites.toggle");
+  // [Noms d'usage] data-fav-name garde le nom REÇU brut (clic → toggleTeam,
+  // enregistrement et synchro serveur inchangés) ; seul le libellé accessible
+  // est résolu en nom d'usage. Pour une compétition, clubDisplayName renvoie
+  // le nom tel quel (le code n'est pas un id de club).
+  const ariaName = clubDisplayName(id, name);
   return `<button type="button" class="fav-btn${pressed ? " is-active" : ""}"
     aria-pressed="${pressed ? "true" : "false"}"
     data-action="fav-toggle" data-fav-kind="${esc(kind)}"
     data-fav-id="${esc(id)}" data-fav-name="${esc(name)}"
-    aria-label="${esc(`${label}: ${name}`)}">${pressed ? "★" : "☆"}</button>`;
+    aria-label="${esc(`${label}: ${ariaName}`)}">${pressed ? "★" : "☆"}</button>`;
 }
 
 function toggleTeam(id, name) {
@@ -1814,15 +1849,20 @@ function renderFavorites() {
   const removeLabel = t("favorites.remove");
 
   // [Fiche équipe] Le nom de chaque équipe favorite devient un lien vers la
-  // fiche du club (teamLinkMarkup, contenu .favorites-chip__label inchangé) ;
-  // le bouton × reste HORS du lien. Les pastilles de compétitions ne changent pas.
-  const chips = teams.map((team) => `
+  // fiche du club (teamLinkMarkup) ; le bouton × reste HORS du lien. Les
+  // pastilles de compétitions ne changent pas.
+  // [Noms d'usage] Nom affiché et libellé accessible résolus en nom d'usage ;
+  // le nom ENREGISTRÉ (state.favorites.teams[].name) reste le nom reçu brut.
+  const chips = teams.map((team) => {
+    const displayName = clubDisplayName(team.id, team.name);
+    return `
     <li class="favorites-chip">
-      ${teamLinkMarkup(team.id, `<span class="favorites-chip__label">${esc(team.name)}</span>`)}
+      ${teamLinkMarkup(team.id, `<span class="favorites-chip__label">${esc(displayName)}</span>`)}
       <button type="button" class="favorites-chip__remove"
         data-action="fav-remove" data-fav-kind="team" data-fav-id="${esc(team.id)}"
-        aria-label="${esc(`${removeLabel}: ${team.name}`)}">×</button>
-    </li>`);
+        aria-label="${esc(`${removeLabel}: ${displayName}`)}">×</button>
+    </li>`;
+  });
   for (const code of competitions) {
     const nameText = loc(LEAGUE_NAMES[code]) || code;
     chips.push(`
@@ -2196,21 +2236,61 @@ function renderNews() {
    8. Rendu — scores & matchs
    -------------------------------------------------------------------------- */
 
+/** [Statuts] Abréviation internationale (FT, HT, LIVE) : isolée dans un
+ *  <bdi dir="ltr"> en arabe (page RTL, comme les minutes) ; simple texte
+ *  échappé dans les autres langues. Le libellé visible reste abrégé. */
+function ltrAbbrev(text) {
+  const escaped = esc(text);
+  return state.lang === "ar" ? `<bdi dir="ltr">${escaped}</bdi>` : escaped;
+}
+
+/** [Statuts] Enveloppe d'un statut abrégé (liste + bandeau) : le libellé
+ *  visible abrégé (visibleMarkup, déjà échappé / isolé LTR par l'appelant)
+ *  est isolé des lecteurs d'écran (aria-hidden) et complété par un title +
+ *  un texte complet (visually-hidden) TRADUITS — le libellé abrégé visible
+ *  n'est jamais remplacé. className optionnel (badge-live dans la liste). */
+function statusAbbrevMarkup(visibleMarkup, fullText, className = "") {
+  const cls = className ? ` class="${esc(className)}"` : "";
+  return `<span${cls} title="${esc(fullText)}">`
+    + `<span aria-hidden="true">${visibleMarkup}</span>`
+    + `<span class="visually-hidden">${esc(fullText)}</span>`
+    + `</span>`;
+}
+
 function statusMarkup(match) {
-  const liveBadge = (text) => `<span class="badge-live">${esc(text)}</span>`;
   switch (match.status) {
-    case "live":
-      if (match.minute == null) return liveBadge(t("status.live"));
-      // [RTL] La minute reste isolée en LTR au milieu du libellé traduit.
-      return `<span class="badge-live">${esc(t("status.live"))} <bdi dir="ltr">${esc(match.minute)}'</bdi></span>`;
-    case "ht": return liveBadge(t("status.ht"));
-    case "ft": return esc(t("status.ft"));
+    // [Statuts] En cours : la minute FOURNIE par l'API (match.minute) sinon
+    // l'abréviation LIVE (identique en FR/EN/AR) — aucune minute n'est
+    // inventée depuis le coup d'envoi. title + texte complet (visually-
+    // hidden) = libellé traduit status.live, suffixé de la minute.
+    case "live": {
+      const full = match.minute != null
+        ? `${t("status.live")} ${match.minute}'`
+        : t("status.live");
+      const visible = match.minute != null
+        ? `<bdi dir="ltr">${esc(match.minute)}'</bdi>`
+        : ltrAbbrev(t("status.liveShort"));
+      return statusAbbrevMarkup(visible, full, "badge-live");
+    }
+    // [Statuts] Abréviations identiques en FR/EN/AR (HT, FT) ; libellé
+    // complet traduit en title + visually-hidden (status.ht.full / ft.full).
+    case "ht":
+      return statusAbbrevMarkup(ltrAbbrev(t("status.ht")), t("status.ht.full"));
+    case "ft":
+      return statusAbbrevMarkup(ltrAbbrev(t("status.ft")), t("status.ft.full"));
     case "postponed": return esc(t("status.postponed"));
     case "cancelled": return esc(t("status.cancelled"));
     case "abandoned": return esc(t("status.abandoned"));
     case "suspended": return esc(t("status.suspended"));
     case "interrupted": return esc(t("status.interrupted"));
-    case "scheduled": return esc(t("status.scheduled"));
+    // [Statuts] Programmé : l'heure seule (repli « – ») comme statut
+    // visible, pas « À venir » ; libellé complet traduit (status.scheduled)
+    // en title + visually-hidden. L'heure est isolée en LTR (RTL).
+    case "scheduled":
+      return statusAbbrevMarkup(
+        `<bdi dir="ltr">${esc(match.time || "–")}</bdi>`,
+        t("status.scheduled"),
+      );
     default:
       // Statut inconnu : on affiche le libellé brut renvoyé par l'API.
       return esc(match.statusLabel || t("status.scheduled"));
@@ -2234,23 +2314,28 @@ function scoreMarkup(match) {
 }
 
 /** [Clock] Valeur interne de la clock d'un match live/ht : { text, isMinute }.
- *  isMinute = true → valeur numérique (minute fournisseur ou « ≈ …' ») à
- *  isoler en LTR ; isMinute = false → libellé traduit (ht, live sans minute).
- *  Autre statut → chaîne vide (jamais rendue dans la clock). */
+ *  isMinute = true → minute FOURNIE par l'API (match.minute, issue de
+ *  elapsed/statut) à isoler en LTR ; isMinute = false → abréviation (HT,
+ *  LIVE) à isoler aussi en arabe. AUCUNE minute n'est inventée depuis le
+ *  coup d'envoi : sans minute fournie, un match live affiche l'abréviation
+ *  LIVE. Autre statut → chaîne vide (jamais rendue dans la clock). */
 function matchClockParts(match) {
   if (match.status === "ht") return { text: t("status.ht"), isMinute: false };
   if (match.status !== "live") return { text: "", isMinute: false };
   // Minute fournisseur : chaîne telle quelle, suffixe d'apostrophe.
   if (match.minute != null) return { text: `${match.minute}'`, isMinute: true };
-  // Sans minute : minutes écoulées depuis le coup d'envoi (kickoff).
-  const ts = Date.parse(match.kickoff ?? "");
-  if (!Number.isFinite(ts)) return { text: t("status.live"), isMinute: false };
-  const m = Math.floor((Date.now() - ts) / 60000);
-  if (m < 1) return { text: t("status.live"), isMinute: false }; // absent/future
-  if (m <= 45) return { text: `≈ ${m}'`, isMinute: true };
-  if (m <= 62) return { text: t("status.live"), isMinute: false }; // pause, pas de minute
-  if (m <= 106) return { text: `≈ ${Math.min(m - 17, 90)}'`, isMinute: true };
-  return { text: "≈ 90+'", isMinute: true }; // prolongation au-delà de 90'
+  // Sans minute fournie : abréviation LIVE (jamais de minute dérivée du coup
+  // d'envoi — le ticker local n'invente aucune minute).
+  return { text: t("status.liveShort"), isMinute: false };
+}
+
+/** [Clock] Libellé COMPLET traduit de la clock (title + texte visually-
+ *  hidden) : statut traduit, suffixé de la minute fournie pour un match live
+ *  avec minute. Le libellé abrégé visible n'est jamais remplacé. */
+function matchClockFullLabel(match) {
+  if (match.status === "ht") return t("status.ht.full");
+  if (match.minute != null) return `${t("status.live")} ${match.minute}'`;
+  return t("status.live");
 }
 
 /** [Clock] Valeur texte brute de la clock (non échappée) ; "" hors live/ht. */
@@ -2258,12 +2343,18 @@ function matchClockText(match) {
   return matchClockParts(match).text;
 }
 
-/** [Clock] Markup de la clock : minutes dans un isolat LTR <bdi dir="ltr">,
- *  libellés traduits simplement échappés. Aucune autre injection HTML. */
+/** [Clock] Markup de la clock : minute (toutes langues, comme l'existant) ou
+ *  abréviation (en arabe) dans un isolat LTR <bdi dir="ltr"> ; le libellé
+ *  visible est isolé (aria-hidden) et complété par le texte complet traduit
+ *  en visually-hidden. Aucune autre injection HTML. */
 function matchClockMarkup(match) {
   const { text, isMinute } = matchClockParts(match);
   if (!text) return "";
-  return isMinute ? `<bdi dir="ltr">${esc(text)}</bdi>` : esc(text);
+  const visible = (isMinute || state.lang === "ar")
+    ? `<bdi dir="ltr">${esc(text)}</bdi>`
+    : esc(text);
+  return `<span aria-hidden="true">${visible}</span>`
+    + `<span class="visually-hidden">${esc(matchClockFullLabel(match))}</span>`;
 }
 
 /* --------------------------------------------------------------------------
@@ -2311,7 +2402,9 @@ function spoilerButtonMarkup(match) {
   const action = t(revealed ? "spoiler.hide" : "spoiler.reveal");
   // Nom accessible : action + match concerné. Valeurs null/souples filtrées :
   // sans nom d'équipe exploitable, repli sur l'action seule.
-  const teams = [match.home?.name, match.away?.name]
+  // [Noms d'usage] Les équipes citées sont résolues en noms d'usage.
+  const teams = [clubDisplayName(match.homeId, match.home?.name),
+                 clubDisplayName(match.awayId, match.away?.name)]
     .map((name) => String(name ?? "").trim())
     .filter(Boolean);
   const label = teams.length > 0 ? `${action} — ${teams.join(" - ")}` : action;
@@ -2394,8 +2487,12 @@ function matchRowMarkup(match) {
     : "";
   // [Fiche match] Nom accessible du lien : équipes uniquement — JAMAIS de
   // score (clé fixtures.viewMatch avec {home}/{away}).
+  // [Noms d'usage] Les équipes citées sont résolues en noms d'usage.
   const viewMatchAria = matchUrl !== null
-    ? esc(t("fixtures.viewMatch", { home: match.home.name, away: match.away.name }))
+    ? esc(t("fixtures.viewMatch", {
+        home: clubDisplayName(match.homeId, match.home?.name),
+        away: clubDisplayName(match.awayId, match.away?.name),
+      }))
     : "";
   // [Fiche match] Enveloppe le contenu central dans <a class="match-link"> —
   // dans la cellule .match-row__score existante (aucun enfant direct ajouté
@@ -2411,9 +2508,9 @@ function matchRowMarkup(match) {
   // (colonne) : le score ne pousse jamais le bouton sous la cellule voisine,
   // le bouton de masquage reste cliquable. Live/ht : la clock garde sa place.
   const scoreContent = upcomingNoScore
-    ? matchLink(`<bdi dir="ltr" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi>`)
+    ? matchLink(`<bdi dir="ltr" title="${esc(t("status.scheduled"))}" style="font-size:var(--fs-sm);font-weight:700;color:var(--ink)">${esc(match.time || "–")}</bdi><span class="visually-hidden">${esc(t("status.scheduled"))}</span>`)
     : isClockRow
-      ? `<span class="match-row__center">${scoreHidden ? spoilerBtn : matchLink(scoreMarkup(match))}<span class="match-row__clock" data-match-id="${esc(match.id)}">${matchClockMarkup(match)}</span>${scoreHidden ? "" : spoilerBtn}</span>`
+      ? `<span class="match-row__center">${scoreHidden ? spoilerBtn : matchLink(scoreMarkup(match))}<span class="match-row__clock" data-match-id="${esc(match.id)}" title="${esc(matchClockFullLabel(match))}">${matchClockMarkup(match)}</span>${scoreHidden ? "" : spoilerBtn}</span>`
       : scoreHidden
         ? spoilerBtn
         : spoilerActive
@@ -2424,10 +2521,12 @@ function matchRowMarkup(match) {
   // les boutons étoile restent HORS du lien. Le nom n'est annoncé qu'une fois
   // (le logo est décoratif : alt="" et repli aria-hidden). Aucun enfant direct
   // ajouté à .match-row : le lien vit dans la cellule d'équipe existante.
+  // [Noms d'usage] Cellules équipe : noms résolus en noms d'usage ; les logos
+  // (ci-dessus) gardent le nom reçu brut pour leurs initiales de repli.
   const homeLink = teamLinkMarkup(match.homeId,
-    `${homeLogo} <span class="match-row__team-name">${esc(match.home.name)}</span>`);
+    `${homeLogo} <span class="match-row__team-name">${esc(clubDisplayName(match.homeId, match.home.name))}</span>`);
   const awayLink = teamLinkMarkup(match.awayId,
-    `<span class="match-row__team-name">${esc(match.away.name)}</span> ${awayLogo}`);
+    `<span class="match-row__team-name">${esc(clubDisplayName(match.awayId, match.away.name))}</span> ${awayLogo}`);
   return `
     <div class="match-row" data-match-id="${esc(match.id)}"${rowLinkAttrs} tabindex="-1">
       <div class="match-row__info">${infoContent}</div>
@@ -2439,32 +2538,26 @@ function matchRowMarkup(match) {
 }
 
 /** [Clock] Ticker local (30 s, aucune requête réseau) : met à jour UNIQUEMENT
- *  le texte des .match-row__clock[data-match-id] présents dans le DOM — pas de
- *  re-render de la liste (le focus clavier est préservé). Chaîne de
- *  setTimeout, jamais setInterval. Élément ou match introuvable : ignoré. */
+ *  le contenu des .match-row__clock[data-match-id] présents dans le DOM — pas
+ *  de re-render de la liste (le focus clavier est préservé). Chaîne de
+ *  setTimeout, jamais setInterval. Élément ou match introuvable : ignoré.
+ *  Le <span> porteur (classe + data-match-id) n'est jamais recréé : son title
+ *  et son contenu (isolat LTR <bdi> + texte complet visually-hidden) sont
+ *  régénérés à l'identique au markup initial. Aucune minute n'est inventée :
+ *  seule la minute fournie par l'API (match.minute) est affichée. */
 let matchClockTicker = null;
 
 function tickMatchClocks() {
   document.querySelectorAll(".match-row__clock[data-match-id]").forEach((node) => {
     const match = findFixtureMatchById(node.dataset.matchId);
     if (!match || (match.status !== "live" && match.status !== "ht")) return;
-    const { text, isMinute } = matchClockParts(match);
-    if (!text) return;
-    if (isMinute) {
-      // Minutes dans un isolat LTR : on met à jour le <bdi> existant, ou on
-      // le crée (en vidant la clock) s'il est absent — ex. libellé précédent.
-      let bdi = node.querySelector('bdi[dir="ltr"]');
-      if (!bdi) {
-        node.textContent = "";
-        bdi = document.createElement("bdi");
-        bdi.setAttribute("dir", "ltr");
-        node.appendChild(bdi);
-      }
-      if (bdi.textContent !== text) bdi.textContent = text;
-    } else if (node.textContent !== text) {
-      // Libellé (ht, live sans minute) : texte direct de la clock.
-      node.textContent = text;
-    }
+    const inner = matchClockMarkup(match);
+    if (!inner) return;
+    // title + contenu accessibles (isolat LTR + texte complet) régénérés à
+    // l'identique : le balisage et les attributs accessibles sont conservés.
+    const full = matchClockFullLabel(match);
+    if (node.getAttribute("title") !== full) node.setAttribute("title", full);
+    if (node.innerHTML !== inner) node.innerHTML = inner;
   });
 }
 
@@ -2497,9 +2590,10 @@ function calendarButtonMarkup(match) {
   if (match.status !== "scheduled") return "";
   const ts = kickoffTimeMs(match.kickoff);
   if (ts === null || ts <= Date.now()) return "";
+  // [Noms d'usage] Les équipes citées sont résolues en noms d'usage.
   const ariaLabel = esc(t("fixtures.addCalendar", {
-    home: match.home.name,
-    away: match.away.name,
+    home: clubDisplayName(match.homeId, match.home?.name),
+    away: clubDisplayName(match.awayId, match.away?.name),
   }));
   return `<button type="button" class="cal-btn" data-action="ics" data-match-id="${esc(match.id)}" aria-label="${ariaLabel}" style="background:none;border:0;cursor:pointer;padding:0;margin-inline-start:6px;line-height:1">📅</button>`;
 }
@@ -2544,7 +2638,8 @@ function icsSafeId(id) {
 function buildIcsContent(match) {
   const start = new Date(match.kickoff);
   const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
-  const summary = `${match.home.name ?? ""} - ${match.away.name ?? ""}`;
+  // [Noms d'usage] SUMMARY au nom d'usage résolu (nom brut en repli).
+  const summary = `${clubDisplayName(match.homeId, match.home?.name) ?? ""} - ${clubDisplayName(match.awayId, match.away?.name) ?? ""}`;
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -2788,31 +2883,48 @@ function ribbonCenterParts(m) {
   return { html: "–", scoreText: "–" };
 }
 
-/** [Ribbon] Statut visible + statut accessible d'une pastille. Statut inconnu :
+/** [Ribbon] Statut visible + statut accessible d'une pastille. Abréviations
+ *  identiques en FR/EN/AR (minute fournie, HT, FT, LIVE) ; chaque abréviation
+ *  porte un title + un texte complet (visually-hidden) traduits — le libellé
+ *  abrégé visible n'est jamais remplacé. Statut inconnu :
  *  t("status.<statut>") si la clé existe dans les 3 langues, sinon le libellé
  *  brut de l'API ou « À venir ». */
 function ribbonStatusParts(m) {
   switch (m.status) {
-    case "live":
-      if (m.minute != null) {
-        return {
-          html: `<bdi dir="ltr">${esc(m.minute)}'</bdi>`,
-          statusText: `${t("status.live")} ${m.minute}'`,
-        };
-      }
-      return { html: esc(t("status.live")), statusText: t("status.live") };
+    // [Statuts] En cours : minute FOURNIE par l'API sinon LIVE — aucune
+    // minute inventée depuis le coup d'envoi.
+    case "live": {
+      const full = m.minute != null
+        ? `${t("status.live")} ${m.minute}'`
+        : t("status.live");
+      const visible = m.minute != null
+        ? `<bdi dir="ltr">${esc(m.minute)}'</bdi>`
+        : ltrAbbrev(t("status.liveShort"));
+      return {
+        html: statusAbbrevMarkup(visible, full),
+        statusText: full,
+      };
+    }
     case "ht":
-      return { html: esc(t("status.ht")), statusText: t("status.ht") };
+      return {
+        html: statusAbbrevMarkup(ltrAbbrev(t("status.ht")), t("status.ht.full")),
+        statusText: t("status.ht.full"),
+      };
     case "ft":
-      return { html: esc(t("status.ft")), statusText: t("status.ft") };
+      return {
+        html: statusAbbrevMarkup(ltrAbbrev(t("status.ft")), t("status.ft.full")),
+        statusText: t("status.ft.full"),
+      };
     case "scheduled": {
-      // Heure ajoutée au statut accessible seulement si elle n'est pas déjà
-      // affichée comme scoreText (évite « 15:00, À venir 15:00 ») : le centre
-      // d'une pastille scheduled sans score EST l'heure.
+      // [Statuts] L'heure seule (repli « – ») comme statut visible, pas
+      // « À venir » ; le libellé complet traduit (status.scheduled) reste le
+      // statut accessible. L'heure n'est ajoutée au statut accessible que si
+      // elle n'est pas déjà affichée comme scoreText (évite « 15:00, À venir
+      // 15:00 ») : le centre d'une pastille scheduled sans score EST l'heure.
       const { scoreText } = ribbonCenterParts(m);
       const timeSuffix = m.time && m.time !== scoreText ? ` ${m.time}` : "";
       return {
-        html: esc(t("status.scheduled")),
+        html: `<span class="visually-hidden">${esc(t("status.scheduled"))}</span>`,
         statusText: `${t("status.scheduled")}${timeSuffix}`,
       };
     }
@@ -2827,10 +2939,11 @@ function ribbonStatusParts(m) {
 }
 
 /** [Ribbon] Nom accessible COMPLET d'une pastille (texte brut, échappé par
- *  l'appelant) : « Home - Away, score, statut[, t.a.b. h - a] ». */
+ *  l'appelant) : « Home - Away, score, statut[, t.a.b. h - a] ».
+ *  [Noms d'usage] Les équipes citées sont résolues en noms d'usage. */
 function ribbonAriaLabel(m) {
-  const home = m.home?.name ?? "";
-  const away = m.away?.name ?? "";
+  const home = clubDisplayName(m.homeId, m.home?.name) ?? "";
+  const away = clubDisplayName(m.awayId, m.away?.name) ?? "";
   const { scoreText } = ribbonCenterParts(m);
   const { statusText } = ribbonStatusParts(m);
   let label = `${home} - ${away}, ${scoreText}, ${statusText}`;
@@ -2869,10 +2982,14 @@ function ribbonPillMarkup(m) {
   // classes score-pill__btn + match-link et un style inline minimal qui
   // neutralise l'apparence de lien (le CSS de .score-pill__btn ne le fait
   // pas) — aucun fichier CSS modifié.
+  // [Noms d'usage] Libellé court du ticker dérivé du nom RÉSOLU (nom d'usage)
+  // ; le nom court précalculé (m.*.short) reste basé sur le nom reçu brut.
+  const homeShort = state.lang === "ar" ? clubDisplayName(m.homeId, m.home?.name) : m.home?.short;
+  const awayShort = state.lang === "ar" ? clubDisplayName(m.awayId, m.away?.name) : m.away?.short;
   const pillInner = `
-        <span class="score-pill__team">${esc(m.home?.short)}</span>
+        <span class="score-pill__team">${esc(homeShort)}</span>
         <span class="score-pill__score">${center.html}</span>
-        <span class="score-pill__team">${esc(m.away?.short)}</span>
+        <span class="score-pill__team">${esc(awayShort)}</span>
         <span class="score-pill__status${ftClass}">${status.html}</span>`;
   const pill = matchUrl !== null
     ? `<a class="score-pill__btn match-link" href="${esc(matchUrl)}"
@@ -3326,7 +3443,7 @@ function setTickerButtonPaused(paused) {
 
 function thCell(key, extraClass = "") {
   return `<th scope="col" class="${extraClass}" title="${esc(t(`table.${key}.full`))}">
-    <span aria-hidden="true">${esc(t(`table.${key}`))}</span>
+    <bdi dir="ltr"><span aria-hidden="true">${esc(t(`table.${key}`))}</span></bdi>
     <span class="visually-hidden">${esc(t(`table.${key}.full`))}</span>
   </th>`;
 }
@@ -3363,7 +3480,7 @@ function standingsMarkupContent(competition) {
     // [Fiche équipe] Logo + nom regroupés dans un lien vers la fiche du club
     // (teamLinkMarkup, id via row.teamId) ; l'étoile reste HORS du lien.
     const teamLink = teamLinkMarkup(row.teamId,
-      `${logo}<span class="cell-team__name">${esc(row.team)}</span>`);
+      `${logo}<span class="cell-team__name">${esc(clubDisplayName(row.teamId, row.team))}</span>`);
     return `
       <tr>
         <td class="cell-pos">${esc(row.pos)}</td>
