@@ -20,43 +20,44 @@
 :root {
   color-scheme: dark;
 
-  --ink: #e9edf5;
+  --ink: #f6f1e9;
   --ink-strong: #ffffff;
-  --ink-2: #a3aec2;
-  --ink-3: #738099;
+  --ink-2: #b7aecb;
+  --ink-3: #9a91b5;
   --ink-invert: #ffffff;
 
-  --surface: #151e30;
-  --surface-2: #1b2840;
-  --surface-3: #22314b;
-  --canvas: #0b1220;
+  --surface: #1f1c38;
+  --surface-2: #282447;
+  --surface-3: #312c55;
+  --canvas: #141226;
 
-  --page-bg:
-    radial-gradient(ellipse at 50% -15%, #20365c 0%, transparent 48%),
-    linear-gradient(180deg, #0c1525 0%, #0a101c 100%);
+  --page-bg: 
+    radial-gradient(ellipse at 10% -10%, rgba(255, 184, 77, 0.13) 0%, transparent 42%),
+    radial-gradient(ellipse at 90% -10%, rgba(140, 112, 232, 0.24) 0%, transparent 46%),
+    linear-gradient(180deg, #161327 0%, #100e20 100%);
 
-  --line: rgba(179, 197, 225, 0.13);
-  --line-soft: rgba(179, 197, 225, 0.08);
+  --line: rgba(183, 174, 203, 0.16);
+  --line-soft: rgba(183, 174, 203, 0.09);
 
-  --brand: #8bff65;
-  --brand-deep: #142b26;
-  --brand-soft: rgba(139, 255, 101, 0.12);
+  --brand: #ffb84d;
+  --brand-deep: #3a2a1c;
+  --brand-soft: rgba(255, 184, 77, 0.12);
 
-  --accent: #8bff65;
-  --accent-soft: rgba(139, 255, 101, 0.12);
+  --accent: #ffb84d;
+  --accent-soft: rgba(255, 184, 77, 0.12);
 
-  --live: #ff526b;
-  --live-bg: linear-gradient(135deg, #ff526b, #e72c4c);
-  --live-soft: rgba(255, 82, 107, 0.14);
-  --live-text: #ff7184;
-  --on-brand: #09140c;
-  --footer-bg: #080e19;
-  --ink-table: #c6d0df;
-  --line-strong: rgba(255, 255, 255, 0.22);
+  --live: #ff6b7a;
+  --live-bg: linear-gradient(135deg, #cc3349, #b0263c);
+  --live-soft: rgba(255, 107, 122, 0.14);
+  --live-text: #ff8a96;
+  --on-brand: #141226;
+  --footer-bg: #0e0c1c;
+  --ink-table: #d3cce0;
+  --line-strong: #6e6794;
 
   --header-bg:
-    radial-gradient(ellipse at 15% 0%, #243e69 0%, transparent 55%),
-    linear-gradient(120deg, #101c32, #0d1526 75%);
+    radial-gradient(ellipse at 15% 0%, #46336e 0%, transparent 55%),
+    linear-gradient(120deg, #1e1a36, #161327 75%);
 
   --font-display: "Barlow", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -121,7 +122,7 @@ html[lang="ar"] {
 
 html {
   -webkit-text-size-adjust: 100%;
-  scrollbar-color: #344766 #0b1220;
+  scrollbar-color: #4b4470 #141226;
   /* Aucune barre sticky/fixed actuelle : marge de sécurité défensive pour que
      les ancres/cibles focalisées ne soient jamais collées au bord du viewport
      (WCAG 2.4.11). */
@@ -167,7 +168,7 @@ button {
 }
 
 ::selection {
-  color: #07120b;
+  color: #141226;
   background: var(--brand);
 }
 
@@ -297,7 +298,7 @@ main {
 
 .brand__logo {
   flex: none;
-  filter: drop-shadow(0 3px 12px rgba(139,255,101,0.2));
+  filter: drop-shadow(0 3px 12px rgba(255, 184, 77,0.2));
 }
 
 .brand__wordmark {
@@ -310,7 +311,7 @@ main {
 
 .brand__tag {
   padding: 4px 9px;
-  border: 1px solid rgba(139,255,101,0.45);
+  border: 1px solid rgba(255, 184, 77,0.45);
   border-radius: 5px;
   color: var(--brand);
   font-family: var(--font-display);
@@ -427,7 +428,7 @@ main {
 .btn--ghost:hover {
   border-color: var(--brand);
   color: var(--brand);
-  background: rgba(139,255,101,0.06);
+  background: rgba(255, 184, 77,0.06);
 }
 
 .btn--solid {
@@ -437,15 +438,15 @@ main {
 }
 
 .btn--solid:hover {
-  background: #a7ff8c;
-  box-shadow: 0 5px 20px rgba(139,255,101,0.18);
+  background: #ffcb7a;
+  box-shadow: 0 5px 20px rgba(255, 184, 77,0.18);
 }
 
 /* 5. MAIN NAVIGATION
    -------------------------------------------------------------------------- */
 .main-nav {
   min-height: 54px;
-  background: rgba(16,26,44,0.96);
+  background: rgba(26, 23, 48,0.96);
   border-bottom: 1px solid var(--line);
   box-shadow: var(--shadow-header);
   backdrop-filter: blur(14px);
@@ -486,7 +487,7 @@ main {
 .local-nav {
   min-height: 54px;
   color: #fff;
-  background: #17243a;
+  background: #221f3d;
   border-bottom: 1px solid var(--line);
 }
 
@@ -514,7 +515,7 @@ main {
   align-items: center;
   min-height: 54px;
   padding-inline: 17px;
-  color: #aab6ca;
+  color: #b7aecb;
   font-family: var(--font-display);
   font-size: var(--fs-sm);
   font-weight: 700;
@@ -544,7 +545,7 @@ main {
 /* 7. LIVE SCORES RIBBON
    -------------------------------------------------------------------------- */
 .scores-ribbon {
-  background: #101a2b;
+  background: #1a1732;
   border-bottom: 1px solid var(--line);
   color: var(--ink);
 }
@@ -580,7 +581,7 @@ main {
   flex: none;
   border-radius: 50%;
   background: var(--live);
-  box-shadow: 0 0 12px rgba(255,82,107,0.65);
+  box-shadow: 0 0 12px rgba(255, 107, 122,0.65);
   animation: pulse 1.6s ease infinite;
 }
 
@@ -652,7 +653,7 @@ main {
 
 .tile:hover {
   transform: translateY(-4px);
-  border-color: rgba(139,255,101,0.35);
+  border-color: rgba(255, 184, 77,0.35);
   box-shadow: var(--shadow-hover);
 }
 
@@ -675,7 +676,7 @@ main {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(180deg, transparent 60%, rgba(4,10,20,0.3));
+  background: linear-gradient(180deg, transparent 60%, rgba(10, 8, 20,0.3));
 }
 
 .tile--hero .tile__media {
@@ -698,8 +699,8 @@ main {
   display: grid;
   place-items: center;
   background:
-    radial-gradient(ellipse at 25% 20%, rgba(139,255,101,0.18), transparent 45%),
-    linear-gradient(135deg, #213b60, #101a30 70%);
+    radial-gradient(ellipse at 25% 20%, rgba(255, 184, 77,0.18), transparent 45%),
+    linear-gradient(135deg, #3f3266, #1a1732 70%);
   color: #fff;
 }
 
@@ -841,7 +842,7 @@ main {
 }
 
 .match-row:hover {
-  background: rgba(139,255,101,0.045);
+  background: rgba(255, 184, 77,0.045);
 }
 
 .match-row__info {
@@ -876,7 +877,7 @@ main {
   min-width: 0;
   padding-inline: 8px;
   overflow: hidden;
-  color: #dce3ef;
+  color: #e6e0ee;
   font-size: var(--fs-sm);
   font-weight: 600;
   text-overflow: ellipsis;
@@ -982,7 +983,7 @@ main {
   width: 36px;
   height: 36px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #263d60, #17243b);
+  background: linear-gradient(135deg, #40366a, #221f3d);
 }
 
 .standings-card__title {
@@ -1035,7 +1036,7 @@ main {
 }
 
 .table tbody tr:hover {
-  background: rgba(139,255,101,0.045);
+  background: rgba(255, 184, 77,0.045);
 }
 
 .table tbody tr:last-child td {
@@ -1144,9 +1145,9 @@ main {
   border-radius: var(--radius);
   background: linear-gradient(
     100deg,
-    #172238 25%,
-    #24334e 45%,
-    #172238 65%
+    #221f3d 25%,
+    #322d52 45%,
+    #221f3d 65%
   );
   background-size: 300% 100%;
   animation: shimmer 1.5s linear infinite;

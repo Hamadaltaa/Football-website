@@ -43,7 +43,7 @@ body.settings-open .scores-ribbon {
 .settings-gear:hover {
   border-color: var(--brand);
   color: var(--brand);
-  background: rgba(139, 255, 101, 0.06);
+  background: rgba(255, 184, 77, 0.06);
 }
 
 .settings-gear__icon {
@@ -132,7 +132,7 @@ body.settings-open .scores-ribbon {
   align-items: center;
   gap: var(--sp-2);
   min-width: 0;
-  color: #dce3ef;
+  color: #e6e0ee;
   font-size: var(--fs-sm);
   font-weight: 600;
 }
@@ -319,7 +319,7 @@ body.settings-open .scores-ribbon {
 .settings-club__name {
   flex: 1;
   min-width: 0;
-  color: #dce3ef;
+  color: #e6e0ee;
   font-size: var(--fs-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -348,7 +348,7 @@ body.settings-open .scores-ribbon {
 .settings-comp__name {
   flex: 1;
   min-width: 0;
-  color: #dce3ef;
+  color: #e6e0ee;
   font-size: var(--fs-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -590,7 +590,7 @@ body.settings-open .scores-ribbon {
   overflow: hidden;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
-  background: #101a2b;
+  background: #1a1732;
 }
 
 /* Masqué + animation arrêtée quand le ticker est désactivé. */
