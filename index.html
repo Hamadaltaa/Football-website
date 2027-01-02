@@ -195,28 +195,60 @@
 
       <p id="settings-status" class="visually-hidden" role="status" aria-live="polite"></p>
 
-      <!-- Aperçu en direct d'une ligne de match factice (aucune donnée API) -->
-      <section id="settings-preview" class="settings-preview" aria-labelledby="settings-preview-title">
-        <h2 id="settings-preview-title" class="settings-preview__title" data-settings-i18n="settings.previewTitle">Aperçu</h2>
-        <div class="settings-preview__row">
-          <span class="settings-preview__team">
-            <span class="settings-preview__badge settings-preview__badge--home" aria-hidden="true"></span>
-            <span class="settings-preview__name settings-preview__name--home" data-settings-i18n="settings.previewHome">Équipe domicile</span>
-          </span>
-          <span class="settings-preview__score" id="settings-preview-score"><bdi dir="ltr">2 – 1</bdi></span>
-          <span class="settings-preview__team settings-preview__team--away">
-            <span class="settings-preview__name settings-preview__name--away" data-settings-i18n="settings.previewAway">Équipe extérieur</span>
-            <span class="settings-preview__badge settings-preview__badge--away" aria-hidden="true"></span>
-          </span>
-        </div>
-        <p class="settings-preview__status" id="settings-preview-status" data-settings-i18n="settings.previewStatus">Terminé</p>
-      </section>
-
       <div class="settings-grid">
-        <!-- Carte : Mon football -->
-        <section class="settings-card" aria-labelledby="settings-football-title">
-          <h2 id="settings-football-title" class="settings-card__title" tabindex="-1" data-settings-i18n="settings.footballTitle">Mon football</h2>
+        <!-- Carte : Affichage -->
+        <section class="settings-card" aria-labelledby="settings-display-title">
+          <h2 id="settings-display-title" class="settings-card__title" data-settings-i18n="settings.displayTitle">Affichage</h2>
 
+          <fieldset class="settings-fieldset">
+            <legend class="settings-legend" data-settings-i18n="settings.langLegend">Langue</legend>
+            <div class="settings-chips">
+              <label class="settings-chip">
+                <input type="radio" name="settings-lang" value="fr">
+                <span class="settings-chip__label" lang="fr">Français</span>
+              </label>
+              <label class="settings-chip">
+                <input type="radio" name="settings-lang" value="en">
+                <span class="settings-chip__label" lang="en">English</span>
+              </label>
+              <label class="settings-chip">
+                <input type="radio" name="settings-lang" value="ar">
+                <span class="settings-chip__label" lang="ar">العربية</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="settings-switch">
+            <button type="button" role="switch" aria-checked="false" id="settings-spoiler"
+                    aria-describedby="settings-spoiler-desc" class="settings-switch__button">
+              <span class="settings-switch__label" data-settings-i18n="settings.spoiler">Masquer les scores</span>
+              <span class="settings-switch__track" aria-hidden="true"><span class="settings-switch__thumb"></span></span>
+            </button>
+            <p class="settings-switch__desc" id="settings-spoiler-desc" data-settings-i18n="settings.spoilerDesc">Masque les scores non révélés dans la liste des matchs et le bandeau.</p>
+          </div>
+
+          <!-- Aperçu en direct d'une ligne de match factice (aucune donnée API) -->
+          <section id="settings-preview" class="settings-preview" aria-labelledby="settings-preview-title">
+            <h3 id="settings-preview-title" class="settings-preview__title" data-settings-i18n="settings.previewTitle">Aperçu</h3>
+            <div class="settings-preview__row">
+              <span class="settings-preview__team">
+                <span class="settings-preview__badge settings-preview__badge--home" aria-hidden="true"></span>
+                <span class="settings-preview__name settings-preview__name--home" data-settings-i18n="settings.previewHome">Équipe domicile</span>
+              </span>
+              <span class="settings-preview__score" id="settings-preview-score"><bdi dir="ltr">2 – 1</bdi></span>
+              <span class="settings-preview__team settings-preview__team--away">
+                <span class="settings-preview__name settings-preview__name--away" data-settings-i18n="settings.previewAway">Équipe extérieur</span>
+                <span class="settings-preview__badge settings-preview__badge--away" aria-hidden="true"></span>
+              </span>
+            </div>
+            <p class="settings-preview__status" id="settings-preview-status" data-settings-i18n="settings.previewStatus">Terminé</p>
+          </section>
+        </section>
+
+        <!-- Carte : Mes matchs -->
+        <section class="settings-card" aria-labelledby="settings-football-title">
+          <h2 id="settings-football-title" class="settings-card__title" tabindex="-1" data-settings-i18n="settings.favoritesTitle">Mes favoris</h2>
+          
           <div class="settings-field">
             <label class="settings-field__label" for="settings-club-search" data-settings-i18n="settings.clubSearchLabel">Rechercher un club</label>
             <input type="search" id="settings-club-search" class="settings-input" autocomplete="off"
@@ -246,18 +278,9 @@
           <ol class="settings-list settings-list--comps" id="settings-comp-list"></ol>
         </section>
 
-        <!-- Carte : Scores -->
-        <section class="settings-card" aria-labelledby="settings-scores-title">
-          <h2 id="settings-scores-title" class="settings-card__title" data-settings-i18n="settings.scoresTitle">Scores</h2>
-
-          <div class="settings-switch">
-            <button type="button" role="switch" aria-checked="false" id="settings-spoiler"
-                    aria-describedby="settings-spoiler-desc" class="settings-switch__button">
-              <span class="settings-switch__label" data-settings-i18n="settings.spoiler">Masquer les scores</span>
-              <span class="settings-switch__track" aria-hidden="true"><span class="settings-switch__thumb"></span></span>
-            </button>
-            <p class="settings-switch__desc" id="settings-spoiler-desc" data-settings-i18n="settings.spoilerDesc">Masque les scores non révélés dans la liste des matchs et le bandeau.</p>
-          </div>
+        <!-- Carte : Barre défilante -->
+        <section class="settings-card" aria-labelledby="settings-ticker-title">
+          <h2 id="settings-ticker-title" class="settings-card__title" data-settings-i18n="settings.tickerTitle">Barre défilante</h2>
 
           <div class="settings-switch">
             <button type="button" role="switch" aria-checked="false" id="settings-ticker"
@@ -327,44 +350,18 @@
           </div>
         </section>
 
-        <!-- Carte : Langue et réglages -->
-        <section class="settings-card" aria-labelledby="settings-lang-title">
-          <h2 id="settings-lang-title" class="settings-card__title" data-settings-i18n="settings.langTitle">Langue et réglages</h2>
-
-          <fieldset class="settings-fieldset">
-            <legend class="settings-legend" data-settings-i18n="settings.langLegend">Langue</legend>
-            <div class="settings-chips">
-              <label class="settings-chip">
-                <input type="radio" name="settings-lang" value="fr">
-                <span class="settings-chip__label" lang="fr">Français</span>
-              </label>
-              <label class="settings-chip">
-                <input type="radio" name="settings-lang" value="en">
-                <span class="settings-chip__label" lang="en">English</span>
-              </label>
-              <label class="settings-chip">
-                <input type="radio" name="settings-lang" value="ar">
-                <span class="settings-chip__label" lang="ar">العربية</span>
-              </label>
-            </div>
-          </fieldset>
-
-          <div class="settings-reset">
-            <button type="button" id="settings-reset" class="btn btn--ghost settings-reset__button" data-settings-i18n="settings.reset">Réinitialiser les réglages</button>
-            <div id="settings-reset-confirm" class="settings-reset__confirm" hidden>
-              <p class="settings-reset__message" data-settings-i18n="settings.resetConfirm">Réinitialiser tous les réglages ? Tes favoris sont conservés.</p>
-              <div class="settings-reset__actions">
-                <button type="button" id="settings-reset-confirm-yes" class="btn btn--solid" data-settings-i18n="settings.resetYes">Confirmer</button>
-                <button type="button" id="settings-reset-cancel" class="btn btn--ghost" data-settings-i18n="settings.resetCancel">Annuler</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
         <!-- Carte : Mon compte (visible si connecté) -->
         <section id="settings-account" class="settings-card" aria-labelledby="settings-account-title" hidden>
           <h2 id="settings-account-title" class="settings-card__title" data-settings-i18n="settings.accountTitle">Mon compte</h2>
           <p class="settings-reset__message" id="settings-account-user"></p>
+
+          <form id="settings-name-form" class="settings-field" novalidate>
+            <label class="settings-field__label" for="settings-name" data-settings-i18n="settings.nameLabel">Pseudo</label>
+            <input id="settings-name" class="settings-input" type="text" minlength="2" maxlength="30" autocomplete="nickname">
+            <button type="submit" id="settings-name-save" class="btn btn--solid" data-settings-i18n="settings.nameSave">Enregistrer</button>
+            <p class="form-error" id="settings-name-error" role="alert" hidden></p>
+            <p id="settings-name-status" role="status"></p>
+          </form>
 
           <div class="settings-reset">
             <button type="button" id="settings-delete" class="btn btn--ghost settings-reset__button" data-settings-i18n="settings.deleteAccount">Supprimer mon compte</button>
@@ -383,6 +380,17 @@
           </div>
         </section>
 
+      </div>
+
+      <div class="settings-reset">
+        <button type="button" id="settings-reset" class="btn btn--ghost settings-reset__button" data-settings-i18n="settings.reset">Réinitialiser les réglages</button>
+        <div id="settings-reset-confirm" class="settings-reset__confirm" hidden>
+          <p class="settings-reset__message" data-settings-i18n="settings.resetConfirm">Réinitialiser tous les réglages ? Tes favoris sont conservés.</p>
+          <div class="settings-reset__actions">
+            <button type="button" id="settings-reset-confirm-yes" class="btn btn--solid" data-settings-i18n="settings.resetYes">Confirmer</button>
+            <button type="button" id="settings-reset-cancel" class="btn btn--ghost" data-settings-i18n="settings.resetCancel">Annuler</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>

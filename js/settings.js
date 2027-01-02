@@ -35,7 +35,14 @@
       "settings.previewHome": "Équipe domicile",
       "settings.previewAway": "Équipe extérieur",
       "settings.previewStatus": "Terminé",
-      "settings.footballTitle": "Mon football",
+      "settings.displayTitle": "Affichage",
+      "settings.nameLabel": "Pseudo",
+      "settings.nameSave": "Enregistrer",
+      "settings.nameSaved": "Pseudo enregistré.",
+      "settings.nameLength": "Le pseudo doit contenir entre 2 et 30 caractères.",
+      "settings.nameRejected": "Ce pseudo n'est pas accepté.",
+      "settings.nameNetwork": "Impossible d'enregistrer le pseudo pour le moment. Réessaie.",
+      "settings.favoritesTitle": "Mes favoris",
       "settings.clubSearchLabel": "Rechercher un club",
       "settings.clubSearchPlaceholder": "Nom du club…",
       "settings.retry": "Réessayer",
@@ -44,9 +51,9 @@
       "settings.favFirst": "Favoris en premier",
       "settings.favFirstDesc": "Dans chaque compétition, les matchs de tes favoris passent en tête.",
       "settings.compOrderTitle": "Ordre des compétitions",
-      "settings.scoresTitle": "Scores",
       "settings.spoiler": "Masquer les scores",
       "settings.spoilerDesc": "Masque les scores non révélés dans la liste des matchs et le bandeau.",
+      "settings.tickerTitle": "Barre défilante",
       "settings.ticker": "Barre défilante des scores",
       "settings.tickerDesc": "Affiche la barre défilante des scores en direct.",
       "settings.speedLegend": "Vitesse de défilement",
@@ -57,7 +64,6 @@
       "settings.demoTeam2": "Équipe Sud",
       "settings.demoTeam3": "Équipe Est",
       "settings.demoTeam4": "Équipe Ouest",
-      "settings.langTitle": "Langue et réglages",
       "settings.langLegend": "Langue",
       "settings.reset": "Réinitialiser les réglages",
       "settings.resetConfirm": "Réinitialiser tous les réglages ? Tes favoris sont conservés.",
@@ -102,7 +108,14 @@
       "settings.previewHome": "Home team",
       "settings.previewAway": "Away team",
       "settings.previewStatus": "Finished",
-      "settings.footballTitle": "My football",
+      "settings.displayTitle": "Display",
+      "settings.nameLabel": "Display name",
+      "settings.nameSave": "Save",
+      "settings.nameSaved": "Display name saved.",
+      "settings.nameLength": "Display name must be between 2 and 30 characters.",
+      "settings.nameRejected": "This display name is not accepted.",
+      "settings.nameNetwork": "Could not save the display name right now. Try again.",
+      "settings.favoritesTitle": "My favourites",
       "settings.clubSearchLabel": "Search for a club",
       "settings.clubSearchPlaceholder": "Club name…",
       "settings.retry": "Retry",
@@ -111,9 +124,9 @@
       "settings.favFirst": "Favorites first",
       "settings.favFirstDesc": "In each competition, your favorite teams' matches come first.",
       "settings.compOrderTitle": "Competition order",
-      "settings.scoresTitle": "Scores",
       "settings.spoiler": "Hide scores",
       "settings.spoilerDesc": "Hides unrevealed scores in the match list and the ribbon.",
+      "settings.tickerTitle": "Ticker",
       "settings.ticker": "Scores ribbon",
       "settings.tickerDesc": "Shows the live scores scrolling ribbon.",
       "settings.speedLegend": "Scrolling speed",
@@ -124,7 +137,6 @@
       "settings.demoTeam2": "South Team",
       "settings.demoTeam3": "East Team",
       "settings.demoTeam4": "West Team",
-      "settings.langTitle": "Language and settings",
       "settings.langLegend": "Language",
       "settings.reset": "Reset settings",
       "settings.resetConfirm": "Reset all settings? Your favorites are kept.",
@@ -169,7 +181,14 @@
       "settings.previewHome": "الفريق المضيف",
       "settings.previewAway": "الفريق الضيف",
       "settings.previewStatus": "انتهت",
-      "settings.footballTitle": "كرة قدمي",
+      "settings.displayTitle": "العرض",
+      "settings.nameLabel": "الاسم المستعار",
+      "settings.nameSave": "حفظ",
+      "settings.nameSaved": "تم حفظ الاسم المستعار.",
+      "settings.nameLength": "يجب أن يتكون الاسم المستعار من 2 إلى 30 حرفًا.",
+      "settings.nameRejected": "هذا الاسم المستعار غير مقبول.",
+      "settings.nameNetwork": "تعذّر حفظ الاسم المستعار حاليًا. أعد المحاولة.",
+      "settings.favoritesTitle": "مفضلاتي",
       "settings.clubSearchLabel": "ابحث عن نادٍ",
       "settings.clubSearchPlaceholder": "اسم النادي…",
       "settings.retry": "إعادة المحاولة",
@@ -178,9 +197,9 @@
       "settings.favFirst": "المفضلة أولاً",
       "settings.favFirstDesc": "في كل بطولة، تتصدر مباريات فرقك المفضلة.",
       "settings.compOrderTitle": "ترتيب البطولات",
-      "settings.scoresTitle": "النتائج",
       "settings.spoiler": "إخفاء النتائج",
       "settings.spoilerDesc": "إخفاء النتائج غير المكشوفة في قائمة المباريات والشريط.",
+      "settings.tickerTitle": "الشريط المتحرك",
       "settings.ticker": "شريط النتائج",
       "settings.tickerDesc": "إظهار شريط النتائج المتحرك مباشرة.",
       "settings.speedLegend": "سرعة التمرير",
@@ -191,7 +210,6 @@
       "settings.demoTeam2": "فريق الجنوب",
       "settings.demoTeam3": "فريق الشرق",
       "settings.demoTeam4": "فريق الغرب",
-      "settings.langTitle": "اللغة والإعدادات",
       "settings.langLegend": "اللغة",
       "settings.reset": "إعادة تعيين الإعدادات",
       "settings.resetConfirm": "إعادة تعيين كل الإعدادات؟ ستبقى مفضلاتك محفوظة.",
@@ -248,6 +266,11 @@
   var savedScroll = 0;
   var clubsLoadAttempted = false;
   var deleteBusy = false; // suppression de compte en cours (bloque les doubles envois)
+
+  // Champ pseudo (#settings-name-form)
+  var nameDirty = false;  // l'utilisateur a saisi dans le champ (jamais écrasé)
+  var nameBusy = false;   // envoi en cours (bloque les doubles envois)
+  var nameMessage = null; // null ou { kind: "status" | "error", key: "settings.xxx" }
 
   // Cache des éléments + groupes de radios
   var els = {};
@@ -706,6 +729,8 @@
       var phValue = dict[phKey];
       if (phValue) phNodes[k].setAttribute("placeholder", phValue);
     }
+    // Message du champ pseudo : suit le changement de langue (via t()).
+    renderNameMessage();
   }
 
   /* ----------------------------------------------------------------------
@@ -861,18 +886,20 @@
     emailBdi.textContent = user.email == null ? "" : String(user.email);
     els.accountUser.replaceChildren();
     for (var i = 0; i < parts.length; i++) {
-      if (parts[i] === "{name}") els.accountUser.appendChild(nameBdi);
-      else if (parts[i] === "{email}") els.accountUser.appendChild(emailBdi);
+      if (parts[i] === "name") els.accountUser.appendChild(nameBdi);
+      else if (parts[i] === "email") els.accountUser.appendChild(emailBdi);
       else if (parts[i] !== "") els.accountUser.appendChild(document.createTextNode(parts[i]));
     }
   }
 
   /** Resynchronise la carte compte : visible seulement si getUser() != null.
    *  Si l'utilisateur devient null : vider le mot de passe, masquer et
-   *  réinitialiser le formulaire et l'erreur (sans focaliser un bouton caché). */
+   *  réinitialiser le formulaire et l'erreur (sans focaliser un bouton caché).
+   *  Resynchronise aussi le champ pseudo (syncNameInput, gardé contre les null). */
   function renderAccountCard() {
-    if (!els.account) return;
     var user = getUserSafe();
+    syncNameInput(user);
+    if (!els.account) return;
     if (!user) {
       els.account.hidden = true;
       els.accountUser.replaceChildren();
@@ -953,6 +980,165 @@
     }, function () {
       try {
         handleDeleteResult({ ok: false, error: "network" });
+      } finally {
+        finish();
+      }
+    });
+  }
+
+  /* --- Champ pseudo (#settings-name-form) --------------------------------- */
+
+  /** Lit le nom d'un utilisateur : user.display_name s'il est présent, sinon
+   *  user.displayName, sinon "". Ne lève jamais. */
+  function getUserName(user) {
+    if (!user || typeof user !== "object") return "";
+    if (user.display_name != null) return String(user.display_name);
+    if (user.displayName != null) return String(user.displayName);
+    return "";
+  }
+
+  /** Écrit nameMessage (traduit via t()) dans le DOM. Un seul message à la
+   *  fois : erreur XOR statut. Ne lève jamais si un élément manque. */
+  function renderNameMessage() {
+    if (!els.nameError || !els.nameStatus) return;
+    if (!nameMessage) {
+      els.nameError.textContent = "";
+      els.nameError.hidden = true;
+      els.nameStatus.textContent = "";
+      return;
+    }
+    var text = t(nameMessage.key);
+    if (nameMessage.kind === "error") {
+      els.nameError.textContent = text;
+      els.nameError.hidden = false;
+      els.nameStatus.textContent = "";
+    } else {
+      els.nameStatus.textContent = text;
+      els.nameError.textContent = "";
+      els.nameError.hidden = true;
+    }
+  }
+
+  /** Définit le message affiché (kind + clé) puis le rend. */
+  function setNameMessage(kind, key) {
+    nameMessage = { kind: kind, key: key };
+    renderNameMessage();
+  }
+
+  /** Efface le message du champ pseudo (status + error + hidden + état). */
+  function clearNameMessage() {
+    nameMessage = null;
+    renderNameMessage();
+  }
+
+  /** Pose ou retire aria-invalid sur le champ pseudo. */
+  function setNameFieldInvalid(invalid) {
+    if (!els.nameInput) return;
+    if (invalid) els.nameInput.setAttribute("aria-invalid", "true");
+    else els.nameInput.removeAttribute("aria-invalid");
+  }
+
+  /** Resynchronise le champ pseudo depuis l'API, SANS écraser une saisie en
+   *  cours : préremplissage seulement si !nameDirty && !nameBusy, jamais sur
+   *  un champ focalisé avec une valeur différente. Déconnexion : vide le
+   *  champ et les messages (nameBusy inchangé : finish() s'en charge). */
+  function syncNameInput(user) {
+    if (!els.nameInput) return;
+    if (!user) {
+      els.nameInput.value = "";
+      nameDirty = false;
+      clearNameMessage();
+      setNameFieldInvalid(false);
+      return;
+    }
+    if (nameDirty || nameBusy) return;
+    var current = getUserName(user);
+    if (els.nameInput.value === current) return;
+    if (document.activeElement === els.nameInput) return; // focalisé : ne pas écraser
+    els.nameInput.value = current;
+  }
+
+  /** Traite le résultat de updateProfile : { ok: true } ou { ok: false, error }.
+   *  Ne rejette jamais. Le pseudo saisi (trimmed) sert de repli au succès. */
+  function handleNameResult(result, trimmed) {
+    if (result && result.ok === true) {
+      var user = getUserSafe();
+      if (!user) return; // déconnecté entre-temps : le message est effacé à la déconnexion
+      nameDirty = false;
+      if (els.nameInput) {
+        els.nameInput.value = getUserName(user) || trimmed;
+        els.nameInput.removeAttribute("aria-invalid");
+      }
+      setNameMessage("status", "settings.nameSaved");
+      return;
+    }
+    var error = result ? result.error : null;
+    if (error === "validation") {
+      nameDirty = true; // on conserve la saisie
+      setNameFieldInvalid(true);
+      if (els.nameInput) els.nameInput.focus();
+      setNameMessage("error", "settings.nameRejected");
+      return;
+    }
+    if (error === "rateLimited") {
+      // Pas d'aria-invalid ; la saisie est conservée.
+      setNameMessage("error", "settings.rateLimited");
+      return;
+    }
+    if (error === "session") {
+      // app.js déconnecte et émet pitchside:change → renderAccountCard nettoie.
+      if (getUserSafe()) {
+        // Repli : l'utilisateur est toujours présent, on l'indique clairement.
+        setNameMessage("error", "settings.sessionExpired");
+      }
+      return;
+    }
+    // network, valeur inconnue, exception : message générique, saisie conservée.
+    setNameMessage("error", "settings.nameNetwork");
+  }
+
+  function onNameInput() {
+    nameDirty = true; // une saisie n'est jamais écrasée par le préremplissage
+    clearNameMessage();
+    setNameFieldInvalid(false);
+  }
+
+  function onNameSubmit(event) {
+    event.preventDefault();
+    if (nameBusy) return; // anti double envoi
+    if (!els.nameInput || !els.nameSave) return;
+    var trimmed = String(els.nameInput.value).trim();
+    // Longueur en points de code (2 à 30), comme len() côté backend Python.
+    var length = Array.from(trimmed).length;
+    if (length < 2 || length > 30) {
+      setNameFieldInvalid(true);
+      setNameMessage("error", "settings.nameLength");
+      els.nameInput.focus();
+      return; // aucun appel API
+    }
+    clearNameMessage(); // efface les messages précédents
+    nameBusy = true;
+    els.nameSave.disabled = true;
+    var promise;
+    try {
+      promise = window.Pitchside.updateProfile(trimmed);
+    } catch (err) {
+      promise = Promise.reject(err); // throw synchrone → échec réseau
+    }
+    var finish = function () {
+      // TOUJOURS exécuté : succès, erreur ou exception, déconnexion entre-temps.
+      nameBusy = false;
+      els.nameSave.disabled = false;
+    };
+    Promise.resolve(promise).then(function (result) {
+      try {
+        handleNameResult(result, trimmed);
+      } finally {
+        finish();
+      }
+    }, function () {
+      try {
+        handleNameResult({ ok: false, error: "network" }, trimmed);
       } finally {
         finish();
       }
@@ -1334,6 +1520,11 @@
     els.deleteError = document.getElementById("settings-delete-error");
     els.deleteYes = document.getElementById("settings-delete-yes");
     els.deleteCancel = document.getElementById("settings-delete-cancel");
+    els.nameForm = document.getElementById("settings-name-form");
+    els.nameInput = document.getElementById("settings-name");
+    els.nameSave = document.getElementById("settings-name-save");
+    els.nameError = document.getElementById("settings-name-error");
+    els.nameStatus = document.getElementById("settings-name-status");
     speedRadios = toArray(document.querySelectorAll('input[name="settings-ticker-speed"]'));
     langRadios = toArray(document.querySelectorAll('input[name="settings-lang"]'));
   }
@@ -1372,6 +1563,10 @@
     els.delete.addEventListener("click", onDeleteClick);
     els.deleteCancel.addEventListener("click", closeDeleteForm);
     els.deleteForm.addEventListener("submit", onDeleteSubmit);
+
+    // Pseudo (formulaire #settings-name-form) : éléments possibilitynels
+    if (els.nameInput) els.nameInput.addEventListener("input", onNameInput);
+    if (els.nameForm) els.nameForm.addEventListener("submit", onNameSubmit);
   }
 
   /* ----------------------------------------------------------------------

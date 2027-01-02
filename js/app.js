@@ -30,6 +30,7 @@ const API_CONFIG = {
     login: "/api/auth/login",
     me: "/api/auth/me",
     delete: "/api/auth/delete",
+    profile: "/api/auth/profile",
   },
   /** Favoris du compte (objet séparé, hors endpoints). */
   favorites: "/api/favorites",
@@ -4619,6 +4620,74 @@ async function pitchsideDeleteAccount(password) {
   }
 }
 
+/** [API] updateProfile : met à jour le pseudo via POST /api/auth/profile avec
+ *  display_name en corps JSON. Utilise requestText directement (comme
+ *  deleteAccount). Renvoie TOUJOURS une Promise résolue (jamais rejetée) en
+ *  {ok: true} ou {ok: false, error} avec error ∈ "validation" | "rateLimited" |
+ *  "session" | "network". Met à jour state.auth.user (objet « user » du corps
+ *  s'il est présent, sinon repli défensif sur le pseudo local), rafraîchit
+ *  l'en-tête (#auth-user-name via renderAuthHeader) et émet
+ *  « pitchside:change » une seule fois (settings.js se resynchronise via
+ *  onPitchsideChange). Aucun jeton ni pseudo n'est journalisé. */
+async function pitchsideUpdateProfile(displayName) {
+  try {
+    const token = getToken();
+    if (!token) {
+      // Pas de session : déconnexion locale (n'émet que si un utilisateur
+      // était connecté, ce qui n'est normalement pas le cas ici).
+      handleAuthLogout();
+      return { ok: false, error: "session" };
+    }
+    const { response, text } = await requestText(
+      `${API_CONFIG.baseUrl}${API_CONFIG.auth.profile}`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ display_name: displayName }),
+      },
+    );
+    if (response.ok) {
+      // Parsing défensif du corps {"user": {id, email, display_name}}.
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch { /* corps illisible : repli défensif ci-dessous */ }
+      if (data?.user && typeof data.user === "object") {
+        state.auth.user = data.user;
+      } else if (state.auth.user) {
+        // Repli défensif : on met à jour le pseudo localement.
+        state.auth.user = {
+          ...state.auth.user,
+          display_name:
+            typeof displayName === "string" ? displayName.trim() : "",
+        };
+      }
+      renderAuthHeader();
+      emitPitchsideChange();
+      return { ok: true };
+    }
+    if (response.status === 401) {
+      handleAuthLogout();
+      return { ok: false, error: "session" };
+    }
+    if (response.status === 422) {
+      return { ok: false, error: "validation" };
+    }
+    if (response.status === 429) {
+      return { ok: false, error: "rateLimited" };
+    }
+    return { ok: false, error: "network" };
+  } catch {
+    // Réseau, timeout, abort, parsing : jamais de rejet, jamais de déconnexion
+    // locale (la session peut rester valide côté serveur).
+    return { ok: false, error: "network" };
+  }
+}
+
 /** API publique — toujours exposée, dès l'exécution du script. */
 window.Pitchside = {
   getSettings() {
@@ -4660,6 +4729,12 @@ window.Pitchside = {
    *  Promise résolue : {ok: true} ou {ok: false, error}. Ne rejette jamais. */
   deleteAccount(password) {
     return pitchsideDeleteAccount(password);
+  },
+  /** Met à jour le pseudo (displayName en paramètre). Renvoie toujours une
+   *  Promise résolue : {ok: true} ou {ok: false, error} avec error ∈
+   *  "validation" | "rateLimited" | "session" | "network". Ne rejette jamais. */
+  updateProfile(displayName) {
+    return pitchsideUpdateProfile(displayName);
   },
 };
 
